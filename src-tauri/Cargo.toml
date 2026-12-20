@@ -1,0 +1,52 @@
+[package]
+name = "winmedic"
+version = "1.0.0"
+license = "MIT"
+description = "WinMedic — Windows Core Diagnostics, Safe Registry Cleaner & Deep Cleanup Suite"
+authors = ["MoHammad Javad"]
+edition = "2021"
+
+[lib]
+name = "winmedic_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "time", "sync"] }
+winreg = "0.55"
+walkdir = "2"
+sysinfo = "0.33"
+uuid = { version = "1", features = ["v4"] }
+rayon = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Environment",
+    "Win32_System_EventLog",
+    "Win32_System_RestartManager",
+    "Win32_System_Services",
+    "Win32_System_SystemInformation",
+    "Win32_System_Variant",
+    "Win32_Storage_FileSystem",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Networking_WinInet",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
