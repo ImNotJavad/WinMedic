@@ -29,6 +29,10 @@ pub struct LargeFileItem {
     pub installer_already_installed: Option<bool>,
     pub is_onedrive_local: bool,
     pub verdict: SafetyVerdict,
+    #[serde(default)]
+    pub friendly_disk_label_en: Option<String>,
+    #[serde(default)]
+    pub friendly_disk_label_fa: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -64,6 +68,17 @@ fn collect_installed_display_names() -> Vec<String> {
     names
 }
 
+fn is_loose_in_downloads_root(path: &Path) -> bool {
+    let Some(parent) = path.parent() else {
+        return false;
+    };
+    parent
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|n| n.eq_ignore_ascii_case("downloads"))
+        .unwrap_or(false)
+}
+
 fn classify_large_file(path: &Path, ext: &str, name_low: &str) -> &'static str {
     if matches!(ext, "crdownload" | "part" | "opdownload" | "download" | "aria2") {
         return "incomplete";
@@ -71,14 +86,16 @@ fn classify_large_file(path: &Path, ext: &str, name_low: &str) -> &'static str {
     if matches!(ext, "gguf" | "safetensors" | "onnx" | "pt" | "ckpt") {
         return "ai_model";
     }
-    if matches!(ext, "vmdk" | "vdi" | "vhdx" | "vhd" | "qcow2" | "ova" | "ovf" | "iso") {
+    if matches!(ext, "vmdk" | "vdi" | "vhdx" | "avhdx" | "vhd" | "qcow2" | "ova" | "ovf" | "iso") {
         return "vm";
     }
-    if matches!(ext, "msi" | "msix" | "msixbundle" | "appx")
+    // Only loose `.exe` directly in the Downloads root (not inside extracted portable app folders!)
+    // or `.exe` explicitly named setup/installer is classified as an installer.
+    if matches!(ext, "msi" | "msix" | "msixbundle" | "appx" | "appxbundle")
         || (ext == "exe"
             && (name_low.contains("setup")
                 || name_low.contains("install")
-                || path.to_string_lossy().to_lowercase().contains("\\downloads\\")))
+                || is_loose_in_downloads_root(path)))
     {
         return "installer";
     }
@@ -158,6 +175,7 @@ pub fn scan_large_files(min_mb: u64, extra_folders: &[PathBuf]) -> LargeFilesRep
     roots.retain(|r| seen_roots.insert(r.to_string_lossy().to_lowercase()));
 
     let installed_names = collect_installed_display_names();
+    let wsl_bases = crate::utils::disk_label::load_wsl_distro_bases();
     let mut items = Vec::new();
     let mut seen_files = HashSet::new();
 
@@ -254,6 +272,12 @@ pub fn scan_large_files(min_mb: u64, extra_folders: &[PathBuf]) -> LargeFilesRep
                 }
             };
 
+            let (friendly_disk_label_en, friendly_disk_label_fa) =
+                match crate::utils::disk_label::describe_virtual_disk_with_list(&p_str, &wsl_bases) {
+                    Some((en, fa)) => (Some(en), Some(fa)),
+                    None => (None, None),
+                };
+
             items.push(LargeFileItem {
                 id: format!("lf_{}", items.len()),
                 path: p_str,
@@ -266,6 +290,8 @@ pub fn scan_large_files(min_mb: u64, extra_folders: &[PathBuf]) -> LargeFilesRep
                 installer_already_installed: installer_installed,
                 is_onedrive_local,
                 verdict,
+                friendly_disk_label_en,
+                friendly_disk_label_fa,
             });
         }
     }
@@ -494,5 +520,30 @@ mod tests {
         // Exact word match on >= 4-letter product token succeeds
         assert!(!match_installer_installed("discordsetup", &installed));
         assert!(match_installer_installed("discord_setup_x64", &installed));
+    }
+
+    #[test]
+    fn test_loose_downloads_exe_vs_extracted_portable_app() {
+        assert_eq!(
+            classify_large_file(
+                Path::new(r"C:\Users\me\Downloads\SomeApp.exe"),
+                "exe",
+                "someapp.exe"
+            ),
+            "installer"
+        );
+        // Portable app inside an extracted subfolder must NOT be flagged as an installer!
+        assert_eq!(
+            classify_large_file(
+                Path::new(r"C:\Users\me\Downloads\PortableTool\tool.exe"),
+                "exe",
+                "tool.exe"
+            ),
+            "other"
+        );
+        assert_eq!(
+            classify_large_file(Path::new(r"D:\VMs\disk.avhdx"), "avhdx", "disk.avhdx"),
+            "vm"
+        );
     }
 }

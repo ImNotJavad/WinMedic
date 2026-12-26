@@ -50,13 +50,42 @@ pub fn build_custom_head() -> String {
     )
 }
 
+static INSTANCE_RX: std::sync::OnceLock<
+    std::sync::Mutex<
+        Option<tokio::sync::mpsc::UnboundedReceiver<crate::automation::single_instance::InstanceCommand>>,
+    >,
+> = std::sync::OnceLock::new();
+
 pub fn launch_desktop() {
+    let args: Vec<String> = std::env::args().collect();
+    let is_demo = crate::automation::cli::parse_demo_flag(&args);
+    let elevated = crate::utils::elevation::is_elevated();
+
+    // Enforce Single-Instance per user/elevation/demo: if already running, focus existing window & exit
+    let guard = crate::automation::single_instance::SingleInstanceGuard::acquire(elevated, is_demo);
+    if !guard.is_primary {
+        let cmd = match crate::automation::cli::parse_inspect_arg(&args) {
+            Some(p) => crate::automation::single_instance::InstanceCommand::Inspect(p),
+            None => crate::automation::single_instance::InstanceCommand::Focus,
+        };
+        let _ = guard.notify_primary(&cmd);
+        return;
+    }
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    guard.start_listener(tx);
+    let _ = INSTANCE_RX.set(std::sync::Mutex::new(Some(rx)));
+
+    let title = if is_demo {
+        "WinMedic v2 — DEMO MODE (Synthetic Read-Only Data)"
+    } else {
+        "WinMedic v2 — Pure Rust Windows Storage & Repair"
+    };
     let cfg = Config::new()
         .with_custom_head(build_custom_head())
         .with_menu(None)
         .with_window(
             WindowBuilder::new()
-                .with_title("WinMedic v2 — Pure Rust Windows Storage & Repair")
+                .with_title(title)
                 .with_inner_size(LogicalSize::new(1280.0, 820.0))
                 .with_min_inner_size(LogicalSize::new(1024.0, 680.0))
                 .with_resizable(true),
@@ -65,6 +94,8 @@ pub fn launch_desktop() {
     dioxus::LaunchBuilder::desktop()
         .with_cfg(cfg)
         .launch(WinMedicApp);
+
+    drop(guard);
 }
 
 #[derive(Props, Clone, PartialEq)]
@@ -449,17 +480,56 @@ fn WinMedicShell(override_preview: Option<PreviewProps>) -> Element {
         }
         started.set(true);
 
-        // Handle optional `--inspect <path>` from Windows Explorer context menu
+        // Handle `--demo` synthetic showcase mode (zero host mutations) & optional `--inspect <path>`
         let args: Vec<String> = std::env::args().collect();
-        if let Some(inspect_path) = crate::automation::cli::parse_inspect_arg(&args) {
+        let is_demo = crate::automation::cli::parse_demo_flag(&args);
+        if is_demo {
+            ctx.demo_mode.set(true);
+            ctx.show_onboarding.set(false);
+            ctx.system_overview.set(Some(crate::automation::demo_data::demo_system_overview()));
+            ctx.disk_breakdown.set(Some(crate::automation::demo_data::demo_disk_breakdown()));
+            ctx.cached_steam_games.set(Some(crate::automation::demo_data::demo_steam_games()));
+            ctx.lifetime_freed_bytes.set(48u64 * 1024 * 1024 * 1024);
+        } else {
             spawn(async move {
-                if let Ok(items) = crate::v2_commands::inspect_dropped_paths(vec![inspect_path]).await {
-                    if !items.is_empty() {
-                        ctx.add_queue_items(items);
-                        ctx.inspector_open.set(true);
-                    }
+                if let Ok(total) = crate::v2_commands::load_lifetime_freed_bytes_cmd().await {
+                    ctx.lifetime_freed_bytes.set(total);
                 }
             });
+            if let Some(inspect_path) = crate::automation::cli::parse_inspect_arg(&args) {
+                spawn(async move {
+                    if let Ok(items) = crate::v2_commands::inspect_dropped_paths(vec![inspect_path]).await {
+                        if !items.is_empty() {
+                            ctx.add_queue_items(items);
+                            ctx.inspector_open.set(true);
+                        }
+                    }
+                });
+            }
+        }
+
+        // Single-instance IPC listener: bring window to front or inspect path sent by a 2nd launch
+        if let Some(win_ipc) = desktop_win.clone() {
+            if let Some(lock) = INSTANCE_RX.get() {
+                if let Ok(mut guard) = lock.lock() {
+                    if let Some(mut ipc_rx) = guard.take() {
+                        spawn(async move {
+                            while let Some(cmd) = ipc_rx.recv().await {
+                                win_ipc.set_visible(true);
+                                win_ipc.set_focus();
+                                if let crate::automation::single_instance::InstanceCommand::Inspect(path) = cmd {
+                                    if let Ok(items) = crate::v2_commands::inspect_dropped_paths(vec![path]).await {
+                                        if !items.is_empty() {
+                                            ctx.add_queue_items(items);
+                                            ctx.inspector_open.set(true);
+                                        }
+                                    }
+                                }
+                            }
+                        });
+                    }
+                }
+            }
         }
 
         // Single broadcast progress listener — safely recovers from RecvError::Lagged!
@@ -543,7 +613,10 @@ fn WinMedicShell(override_preview: Option<PreviewProps>) -> Element {
             loop {
                 tokio::time::sleep(std::time::Duration::from_secs(30)).await;
                 let s = ctx.settings.peek().clone();
-                if !s.auto_ram_guard_enabled {
+                if !s.auto_ram_guard_enabled || *ctx.demo_mode.peek() {
+                    continue;
+                }
+                if s.idle_battery_guard_enabled && crate::automation::idle_power::is_on_battery_power() {
                     continue;
                 }
                 let cooldown = std::time::Duration::from_secs(
@@ -590,7 +663,7 @@ fn WinMedicShell(override_preview: Option<PreviewProps>) -> Element {
                 >,
             > = None;
             loop {
-                let want = ctx.settings.peek().leftover_watcher_enabled;
+                let want = ctx.settings.peek().leftover_watcher_enabled && !*ctx.demo_mode.peek();
                 match (want, active_flag.is_some()) {
                     (true, false) => {
                         let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
@@ -634,11 +707,56 @@ fn WinMedicShell(override_preview: Option<PreviewProps>) -> Element {
                 tokio::time::sleep(std::time::Duration::from_millis(800)).await;
             }
         });
+
+        // Idle + AC-Power aware Weekly Cache Reminder loop (never auto-deletes; max 1 reminder/day)
+        spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+                if *ctx.demo_mode.peek() || *ctx.is_scanning.peek() || *ctx.is_executing.peek() {
+                    continue;
+                }
+                let s = ctx.settings.peek().clone();
+                if !s.weekly_cache_reminder_enabled {
+                    continue;
+                }
+                if !crate::automation::idle_power::can_send_reminder(&s, chrono::Utc::now()) {
+                    continue;
+                }
+                if s.idle_battery_guard_enabled
+                    && !crate::automation::idle_power::can_run_idle_background_check(
+                        crate::automation::idle_power::DEFAULT_MIN_IDLE_MS,
+                    )
+                {
+                    continue;
+                }
+                if let Ok(rep) = crate::v2_commands::scan_app_caches_v2().await {
+                    if rep.total_reclaimable_bytes >= (1u64 << 30) {
+                        let cur_lang = *ctx.lang.peek();
+                        let msg = if cur_lang.is_fa() {
+                            format!(
+                                "یادآور هفتگی: {} کش قابل پاک‌سازی ایمن شناسایی شد.",
+                                format_bytes(rep.total_reclaimable_bytes)
+                            )
+                        } else {
+                            format!(
+                                "Weekly Reminder: {} of safe app & browser caches ready to review.",
+                                format_bytes(rep.total_reclaimable_bytes)
+                            )
+                        };
+                        let mut next = ctx.settings.peek().clone();
+                        next.last_reminder_sent_at = Some(chrono::Utc::now().to_rfc3339());
+                        ctx.settings.set(next.clone());
+                        let _ = crate::v2_commands::save_v2_settings(next).await;
+                        ctx.push_toast("info", msg);
+                    }
+                }
+            }
+        });
     });
 
     // Dedicated drive-refresh effect (subscribes ONLY to active_drive)
     use_effect(move || {
-        if is_ssr {
+        if is_ssr || *ctx.demo_mode.peek() {
             return;
         }
         let _drive = (ctx.active_drive)();
@@ -786,6 +904,17 @@ fn WinMedicShell(override_preview: Option<PreviewProps>) -> Element {
 
                 main { class: "wm-content",
                     LiveExecutionPanel {}
+
+                    if (ctx.demo_mode)() {
+                        div {
+                            class: "wm-banner wm-banner-warn",
+                            style: "margin: 10px 20px 0;",
+                            Icon { kind: IconKind::Sparkles, size: 15 }
+                            span { class: "wm-xs", style: "color: inherit;",
+                                "{lang.t(\"DEMO MODE active — showing synthetic sample data. Nothing on this PC is modified.\", \"حالت دمو فعال است — داده‌های آزمایشی نمایش داده می‌شوند و هیچ تغییری روی سیستم اعمال نمی‌شود.\")}"
+                            }
+                        }
+                    }
 
                     {
                         let alerts = ctx.detected_uninstall_alerts.read().clone();

@@ -1,6 +1,11 @@
 pub mod backup;
 pub mod cmd_utils;
+pub mod crash_log;
 pub mod debug_log;
+pub mod disk_label;
 pub mod elevation;
 pub mod fs_utils;
+pub mod hibernation;
 pub mod ignore_list;
+pub mod safe_fs;
+pub mod update_check;

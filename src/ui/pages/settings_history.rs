@@ -42,6 +42,17 @@ pub fn SettingsHistoryPage(on_put_back: EventHandler<String>) -> Element {
     let mut save_seq = use_signal(|| 0u64);
     let mut confirm_self_uninstall = use_signal(|| false);
     let mut remove_cache_and_index = use_signal(|| true);
+    let mut hiber_status = use_signal(|| Option::<crate::utils::hibernation::HibernationStatus>::None);
+    let mut update_result = use_signal(|| Option::<crate::utils::update_check::UpdateCheckResult>::None);
+    let mut checking_update = use_signal(|| false);
+
+    let reload_hibernation = move || {
+        spawn(async move {
+            if let Ok(st) = crate::v2_commands::query_hibernation_status_cmd().await {
+                hiber_status.set(Some(st));
+            }
+        });
+    };
 
     let mut reload_ledger = move || {
         loading_ledger.set(true);
@@ -55,10 +66,11 @@ pub fn SettingsHistoryPage(on_put_back: EventHandler<String>) -> Element {
         });
     };
 
-    // Reload cleanup ledger asynchronously AFTER Put Back or Cleanup finishes
+    // Reload cleanup ledger & hibernation status asynchronously AFTER Put Back or Cleanup finishes
     use_effect(move || {
         let _rev = (ctx.ledger_revision)();
         reload_ledger();
+        reload_hibernation();
         restoring_batch.set(None);
     });
 
@@ -427,6 +439,8 @@ pub fn SettingsHistoryPage(on_put_back: EventHandler<String>) -> Element {
                             }
                         {
                             let s_watch = settings.clone();
+                            let s_idle = settings.clone();
+                            let s_wk = settings.clone();
                             rsx! {
                                 div { class: "wm-subcard wm-between",
                                     span { class: "wm-small", "{lang.t(\"Real-Time Uninstall Leftover Watcher\", \"پایش لحظه‌ای بقایای حذف برنامه\")}" }
@@ -440,6 +454,52 @@ pub fn SettingsHistoryPage(on_put_back: EventHandler<String>) -> Element {
                                             save_updated(next);
                                         },
                                         span { class: "wm-switch-knob" }
+                                    }
+                                }
+                                div { class: "wm-subcard wm-between",
+                                    span { class: "wm-small", "{lang.t(\"Idle & AC-Power Background Guard\", \"پایش فقط در بیکاری و برق مستقیم\")}" }
+                                    button {
+                                        class: if s_idle.idle_battery_guard_enabled { "wm-switch on" } else { "wm-switch" },
+                                        role: "switch",
+                                        aria_checked: if s_idle.idle_battery_guard_enabled { "true" } else { "false" },
+                                        onclick: move |_| {
+                                            let mut next = s_idle.clone();
+                                            next.idle_battery_guard_enabled = !next.idle_battery_guard_enabled;
+                                            save_updated(next);
+                                        },
+                                        span { class: "wm-switch-knob" }
+                                    }
+                                }
+                                div { class: "wm-subcard wm-between",
+                                    span { class: "wm-small", "{lang.t(\"Weekly Cache Reminder (>= 1 GB)\", \"یادآور هفتگی کش‌ها (بالای ۱ گیگ)\")}" }
+                                    div { class: "wm-row-sm",
+                                        button {
+                                            class: "wm-btn wm-btn-ghost wm-btn-xs",
+                                            onclick: move |_| {
+                                                let cur_lang = *ctx.lang.peek();
+                                                spawn(async move {
+                                                    match crate::v2_commands::snooze_reminders_24h_cmd().await {
+                                                        Ok(saved) => {
+                                                            ctx.settings.set(saved);
+                                                            ctx.push_toast("info", cur_lang.t("Reminders snoozed for 24 hours.", "یادآورها تا ۲۴ ساعت آینده به تعویق افتادند."));
+                                                        }
+                                                        Err(e) => ctx.push_toast("error", e),
+                                                    }
+                                                });
+                                            },
+                                            "{lang.t(\"Snooze 24h\", \"تعویق ۲۴س\")}"
+                                        }
+                                        button {
+                                            class: if s_wk.weekly_cache_reminder_enabled { "wm-switch on" } else { "wm-switch" },
+                                            role: "switch",
+                                            aria_checked: if s_wk.weekly_cache_reminder_enabled { "true" } else { "false" },
+                                            onclick: move |_| {
+                                                let mut next = s_wk.clone();
+                                                next.weekly_cache_reminder_enabled = !next.weekly_cache_reminder_enabled;
+                                                save_updated(next);
+                                            },
+                                            span { class: "wm-switch-knob" }
+                                        }
                                     }
                                 }
                             }
@@ -764,12 +824,107 @@ pub fn SettingsHistoryPage(on_put_back: EventHandler<String>) -> Element {
                 }
             }
 
-            // 6. Headless CLI Reference & Clean Self-Uninstaller
+            // 6. Windows Hibernation Control (hiberfil.sys) & Manual Update Check
+            div { class: "wm-grid-2",
+                div { class: "wm-card-pad wm-stack-sm",
+                    div { class: "wm-between wm-wrap",
+                        div {
+                            h2 { class: "wm-h2", "{lang.t(\"Windows Hibernation (hiberfil.sys)\", \"مدیریت Hibernation ویندوز (hiberfil.sys)\")}" }
+                            div { class: "wm-xs",
+                                "{lang.t(\"Uses official Windows powercfg with On-Demand UAC. Turn off to reclaim 6–16 GB, reduce by ~40% while keeping Fast Startup, or re-enable anytime.\", \"با دستور رسمی powercfg و تایید UAC لحظه‌ای. خاموش‌کردن ۶ تا ۱۶ گیگ فضا آزاد می‌کند، حالت فشرده ~۴۰٪ کم می‌کند و هر زمان قابل روشن‌کردن است.\")}"
+                            }
+                        }
+                        if let Some(ref hs) = hiber_status() {
+                            span {
+                                class: if hs.enabled { "wm-badge wm-badge-check ltr-block" } else { "wm-badge wm-badge-safe" },
+                                if hs.enabled {
+                                    "{format_bytes(hs.hiberfil_bytes)}"
+                                } else {
+                                    "{lang.t(\"Off (0 B)\", \"خاموش (۰ B)\")}"
+                                }
+                            }
+                        }
+                    }
+                    div { class: "wm-row-sm wm-wrap",
+                        for (mode, en, fa, cls) in [
+                            ("off", "Turn Off (Free All)", "خاموش کامل", "wm-btn wm-btn-danger wm-btn-xs"),
+                            ("reduced", "Reduce (~40%, Fast Startup)", "فشرده (~۴۰٪)", "wm-btn wm-btn-xs"),
+                            ("on", "Turn On", "روشن مجدد", "wm-btn wm-btn-xs"),
+                        ] {
+                            {
+                                let m = mode.to_string();
+                                rsx! {
+                                    button {
+                                        key: "{mode}",
+                                        class: "{cls}",
+                                        disabled: busy(),
+                                        onclick: move |_| {
+                                            busy.set(true);
+                                            let m_run = m.clone();
+                                            let cur_lang = *ctx.lang.peek();
+                                            spawn(async move {
+                                                match crate::v2_commands::set_hibernation_mode_cmd(m_run).await {
+                                                    Ok((en_m, fa_m)) => {
+                                                        ctx.push_toast("success", if cur_lang.is_fa() { fa_m } else { en_m });
+                                                        if let Ok(st) = crate::v2_commands::query_hibernation_status_cmd().await {
+                                                            hiber_status.set(Some(st));
+                                                        }
+                                                    }
+                                                    Err(e) => ctx.push_toast("error", e),
+                                                }
+                                                busy.set(false);
+                                            });
+                                        },
+                                        "{lang.t(en, fa)}"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                div { class: "wm-card-pad wm-stack-sm",
+                    div { class: "wm-between wm-wrap",
+                        div {
+                            h2 { class: "wm-h2", "{lang.t(\"Updates & Local Crash Log\", \"بروزرسانی اختیاری و گزارش کرش محلی\")}" }
+                            div { class: "wm-xs",
+                                "{lang.t(\"WinMedic stays 100% offline unless you click Check for Updates. Unexpected crashes are saved locally to %LOCALAPPDATA%\\\\WinMedic\\\\crash.log (never sent).\", \"WinMedic به‌صورت پیش‌فرض ۱۰۰٪ آفلاین است مگر اینکه دستی روی بررسی بروزرسانی کلیک کنید. خطاهای غیرمنتظره فقط به‌صورت محلی در crash.log ذخیره می‌شوند.\")}"
+                            }
+                        }
+                        span { class: "wm-badge wm-badge-neutral ltr-block", "v{env!(\"CARGO_PKG_VERSION\")}" }
+                    }
+                    div { class: "wm-row-sm wm-wrap",
+                        button {
+                            class: "wm-btn wm-btn-sm",
+                            disabled: checking_update(),
+                            onclick: move |_| {
+                                checking_update.set(true);
+                                spawn(async move {
+                                    if let Ok(res) = crate::v2_commands::check_for_updates_cmd().await {
+                                        update_result.set(Some(res));
+                                    }
+                                    checking_update.set(false);
+                                });
+                            },
+                            Icon { kind: IconKind::Refresh, size: 13, class: if checking_update() { "wm-spin" } else { "" } }
+                            span { "{lang.t(\"Check for Updates\", \"بررسی نسخه جدید\")}" }
+                        }
+                    }
+                    if let Some(ref ur) = update_result() {
+                        div {
+                            class: if ur.update_available { "wm-banner wm-banner-safe wm-xs" } else { "wm-xs" },
+                            "{lang.t(&ur.note_en, &ur.note_fa)}"
+                        }
+                    }
+                }
+            }
+
+            // 7. Headless CLI Reference & Clean Self-Uninstaller
             div { class: "wm-grid-2",
                 div { class: "wm-card-pad wm-stack-sm",
                     h2 { class: "wm-h2", "{lang.t(\"Headless Pure-Rust CLI\", \"رابط خط فرمان خالص Rust\")}" }
                     pre { class: "wm-code-block ltr-block",
-                        "winmedic --check-space --threshold-gb 15 --json\nwinmedic --index --drive C:\\ --json\nwinmedic --auto-clean --dry-run --json\nwinmedic --scan --json"
+                        "winmedic --check-space --threshold-gb 15 --json\nwinmedic --index --drive C:\\ --json\nwinmedic --who-locks C:\\path\\file --json\nwinmedic --auto-clean --dry-run --json\nwinmedic --scan --json\nwinmedic --demo"
                     }
                 }
                 div { class: "wm-card-pad wm-stack",

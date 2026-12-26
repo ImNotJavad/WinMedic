@@ -12,6 +12,7 @@ use crate::scanners::debloat_privacy::DebloatScanReport;
 use crate::scanners::duplicates::DuplicatesScanReport;
 use crate::scanners::large_files::LargeFilesReport;
 use crate::scanners::ram_optimizer::{RamOptimizerSession, RamScanReport};
+use crate::scanners::steam_games::SteamGamesReport;
 use crate::v2_commands::DevAiScanReport;
 use dioxus::prelude::*;
 use uuid::Uuid;
@@ -174,6 +175,9 @@ pub struct AppCtx {
     pub cached_debloat: Signal<Option<DebloatScanReport>>,
     pub cached_context_menu: Signal<Option<ContextMenuScanReport>>,
     pub detected_uninstall_alerts: Signal<Vec<DetectedUninstallEvent>>,
+    pub demo_mode: Signal<bool>,
+    pub lifetime_freed_bytes: Signal<u64>,
+    pub cached_steam_games: Signal<Option<SteamGamesReport>>,
 }
 
 impl AppCtx {
@@ -237,6 +241,9 @@ impl AppCtx {
             cached_debloat: Signal::new(None),
             cached_context_menu: Signal::new(None),
             detected_uninstall_alerts: Signal::new(Vec::new()),
+            demo_mode: Signal::new(false),
+            lifetime_freed_bytes: Signal::new(0),
+            cached_steam_games: Signal::new(None),
         }
     }
 

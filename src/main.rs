@@ -17,6 +17,7 @@ fn attach_parent_console_if_cli() {
 fn attach_parent_console_if_cli() {}
 
 fn main() {
+    winmedic_lib::utils::crash_log::install_panic_hook();
     attach_parent_console_if_cli();
     if std::env::args_os().len() > 1 {
         let data_dir = winmedic_lib::utils::fs_utils::app_data_dir();
@@ -24,7 +25,9 @@ fn main() {
             .enable_file_logging(data_dir.join("logs"));
     }
     if let Some(code) = winmedic_lib::automation::cli::try_run_cli() {
+        winmedic_lib::utils::crash_log::mark_exiting();
         std::process::exit(code);
     }
-    winmedic_lib::run()
+    winmedic_lib::run();
+    winmedic_lib::utils::crash_log::mark_exiting();
 }

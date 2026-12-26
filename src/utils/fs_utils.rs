@@ -1060,6 +1060,14 @@ pub fn deep_clean_temp_path(
                 out.skipped_count += 1;
                 continue;
             }
+            if entry.depth() > 0
+                && entry.file_type().is_dir()
+                && crate::utils::safe_fs::is_dotnet_singlefile_runtime_dir(p)
+            {
+                it.skip_current_dir();
+                out.skipped_count += 1;
+                continue;
+            }
             if entry.file_type().is_file() && !is_reparse_point(p) {
                 files_to_clean.push(p.to_path_buf());
             }
@@ -1259,12 +1267,18 @@ fn clean_path_impl(
         return out;
     }
 
+    // Handle-verified real path check prevents junction/symlink redirection anywhere in parent ancestry
+    let Some(trusted_root) = crate::utils::safe_fs::trusted_real_path(&clean) else {
+        out.skipped_count += 1;
+        return out;
+    };
+
     // Never delete a Temp root folder itself even if contents_only == false was passed
     let effective_contents_only = contents_only || (clean.is_dir() && is_temp_root_dir(&clean));
 
     if clean.is_file() {
         let size = fs::metadata(&clean).map(|m| m.len()).unwrap_or(0);
-        match fs::remove_file(&clean) {
+        match crate::utils::safe_fs::delete_file_or_empty_dir_by_handle(&clean, &trusted_root) {
             Ok(_) => {
                 out.freed_bytes += size;
                 out.removed_count += 1;
@@ -1275,8 +1289,8 @@ fn clean_path_impl(
                 record_skipped(
                     "clean_path_safe",
                     &clean,
-                    e.raw_os_error(),
-                    e.to_string(),
+                    None,
+                    e,
                     &locking,
                     false,
                 );
@@ -1297,9 +1311,13 @@ fn clean_path_impl(
                     out.skipped_count += 1;
                     continue;
                 };
+                if ft.is_dir() && crate::utils::safe_fs::is_dotnet_singlefile_runtime_dir(&p) {
+                    out.skipped_count += 1;
+                    continue;
+                }
                 if ft.is_file() {
                     let sz = entry.metadata().map(|m| m.len()).unwrap_or(0);
-                    match fs::remove_file(&p) {
+                    match crate::utils::safe_fs::delete_file_or_empty_dir_by_handle(&p, &trusted_root) {
                         Ok(_) => {
                             out.freed_bytes = out.freed_bytes.saturating_add(sz);
                             out.removed_count += 1;
@@ -1310,8 +1328,8 @@ fn clean_path_impl(
                             record_skipped(
                                 "clean_path_safe",
                                 &p,
-                                e.raw_os_error(),
-                                e.to_string(),
+                                None,
+                                e,
                                 &locking,
                                 false,
                             );
@@ -1327,7 +1345,7 @@ fn clean_path_impl(
             }
         }
         if !effective_contents_only {
-            match fs::remove_dir(&clean) {
+            match crate::utils::safe_fs::delete_file_or_empty_dir_by_handle(&clean, &trusted_root) {
                 Ok(()) => {
                     if out.removed_count == 0 {
                         out.removed_count = 1;
@@ -1340,8 +1358,8 @@ fn clean_path_impl(
                     record_skipped(
                         "clean_path_safe",
                         &clean,
-                        e.raw_os_error(),
-                        e.to_string(),
+                        None,
+                        e,
                         &[],
                         false,
                     );

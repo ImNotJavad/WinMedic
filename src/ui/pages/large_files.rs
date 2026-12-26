@@ -27,6 +27,7 @@ pub fn LargeFilesPage() -> Element {
     let mut cat_filter = use_signal(|| "all".to_string());
     let mut loading_large = use_signal(|| false);
     let mut loading_dups = use_signal(|| false);
+    let mut loading_steam = use_signal(|| false);
     let mut busy_path = use_signal(|| Option::<String>::None);
 
     let mut scan_large = move |threshold: u64| {
@@ -59,6 +60,20 @@ pub fn LargeFilesPage() -> Element {
         });
     };
 
+    let mut scan_steam = move || {
+        if *loading_steam.peek() {
+            return;
+        }
+        loading_steam.set(true);
+        spawn(async move {
+            match crate::v2_commands::scan_unplayed_steam_games_cmd(60, 1u64 << 30).await {
+                Ok(r) => ctx.cached_steam_games.set(Some(r)),
+                Err(e) => ctx.push_toast("error", e),
+            }
+            loading_steam.set(false);
+        });
+    };
+
     // Reuse cached large files & duplicates across tab switches; rescan on cleanup_revision bump
     use_effect(move || {
         let rev = (ctx.cleanup_revision)();
@@ -85,7 +100,12 @@ pub fn LargeFilesPage() -> Element {
 
     let current_large = ctx.cached_large_files.read().as_ref().map(|(_, _, r)| r.clone());
     let current_dup = ctx.cached_duplicates.read().as_ref().map(|(_, r)| r.clone());
-    let is_busy_tab = if subtab() == "large" { loading_large() } else { loading_dups() };
+    let current_steam = ctx.cached_steam_games.read().clone();
+    let is_busy_tab = match subtab() {
+        "large" => loading_large(),
+        "steam" => loading_steam(),
+        _ => loading_dups(),
+    };
 
     rsx! {
         div { class: "wm-container",
@@ -94,6 +114,8 @@ pub fn LargeFilesPage() -> Element {
                     div { class: "wm-label",
                         if subtab() == "large" {
                             "{lang.t(\"Large Files, Installers & VMs\", \"فایل‌های حجیم، فایل‌های نصب و ماشین‌های مجازی\")}"
+                        } else if subtab() == "steam" {
+                            "{lang.t(\"Unplayed Steam Games (60+ Days / Never Played)\", \"بازی‌های Steam بازی‌نشده (بیش از ۶۰ روز / اجرا نشده)\")}"
                         } else {
                             "{lang.t(\"3-Stage Verified Duplicates (SHA-256)\", \"فایل‌های تکراری راستی‌آزمایی‌شده با SHA-256\")}"
                         }
@@ -101,6 +123,8 @@ pub fn LargeFilesPage() -> Element {
                     div { class: "wm-hero-metric",
                         if subtab() == "large" {
                             "{format_bytes(current_large.as_ref().map(|r| r.total_bytes).unwrap_or(0))}"
+                        } else if subtab() == "steam" {
+                            "{format_bytes(current_steam.as_ref().map(|r| r.total_reclaimable_bytes).unwrap_or(0))}"
                         } else {
                             "{format_bytes(current_dup.as_ref().map(|r| r.total_reclaimable_bytes).unwrap_or(0))}"
                         }
@@ -128,7 +152,11 @@ pub fn LargeFilesPage() -> Element {
                         class: "wm-btn wm-btn-primary wm-btn-sm",
                         disabled: is_busy_tab,
                         onclick: move |_| {
-                            if subtab() == "large" { scan_large(min_mb()); } else { scan_dups(); }
+                            match subtab() {
+                                "large" => scan_large(min_mb()),
+                                "steam" => scan_steam(),
+                                _ => scan_dups(),
+                            }
                         },
                         Icon { kind: IconKind::Refresh, size: 14, class: if is_busy_tab { "wm-spin" } else { "" } }
                         span { "{lang.t(\"Scan\", \"اسکن\")}" }
@@ -151,6 +179,15 @@ pub fn LargeFilesPage() -> Element {
                     },
                     Icon { kind: IconKind::Layers, size: 13 }
                     span { "{lang.t(\"Duplicates (SHA-256)\", \"تکراری‌ها (SHA-256)\")}" }
+                }
+                button {
+                    class: if subtab() == "steam" { "wm-pill-tab active" } else { "wm-pill-tab" },
+                    onclick: move |_| {
+                        subtab.set("steam");
+                        if ctx.cached_steam_games.peek().is_none() { scan_steam(); }
+                    },
+                    Icon { kind: IconKind::Package, size: 13 }
+                    span { "{lang.t(\"Unplayed Steam Games\", \"بازی‌های Steam بازی‌نشده\")}" }
                 }
             }
 
@@ -236,6 +273,9 @@ pub fn LargeFilesPage() -> Element {
                                                             if installed_hint {
                                                                 span { class: "wm-badge wm-badge-safe", "{lang.t(\"Already installed\", \"نصب‌شده\")}" }
                                                             }
+                                                            if let (Some(ref en), Some(ref fa)) = (&item.friendly_disk_label_en, &item.friendly_disk_label_fa) {
+                                                                span { class: "wm-badge wm-badge-net", "{lang.t(en, fa)}" }
+                                                            }
                                                             SafetyMark { verdict: item.verdict.clone() }
                                                         }
                                                         div { class: "wm-xs wm-mono wm-truncate ltr-block", "{item.path}" }
@@ -299,6 +339,77 @@ pub fn LargeFilesPage() -> Element {
                                                             Icon { kind: IconKind::FolderOpen, size: 14 }
                                                         }
                                                     }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if subtab() == "steam" {
+                if loading_steam() && current_steam.is_none() {
+                    div { class: "wm-empty", "{lang.t(\"Scanning all Steam libraries across drives...\", \"در حال اسکن تمام کتابخانه‌های Steam در همه درایوها...\")}" }
+                } else if let Some(rep) = current_steam {
+                    if !rep.steam_detected {
+                        div { class: "wm-empty", "{lang.t(\"No Steam installation detected on this PC.\", \"برنامه Steam روی این سیستم شناسایی نشد.\")}" }
+                    } else if rep.unplayed_games.is_empty() {
+                        div { class: "wm-empty", "{lang.t(\"All your installed Steam games (>= 1 GB) have been played within the last 60 days!\", \"همه بازی‌های بالای ۱ گیگ Steam در ۶۰ روز گذشته اجرا شده‌اند!\")}" }
+                    } else {
+                        div { class: "wm-card wm-list",
+                            div { class: "wm-list-row", style: "background: var(--wm-fill-secondary);",
+                                span { class: "wm-xs",
+                                    "{rep.unplayed_games.len()} {lang.t(\"game(s) across\", \"بازی در\")} {rep.library_count} {lang.t(\"Steam library(s) — uninstalls cleanly via Steam itself\", \"کتابخانه Steam — حذف تمیز از طریق خود Steam\")}"
+                                }
+                            }
+                            for game in rep.unplayed_games.iter() {
+                                {
+                                    let aid = game.app_id.clone();
+                                    let ipath = game.install_path.clone();
+                                    let detail = if game.never_played {
+                                        lang.t("Never played", "هرگز اجرا نشده").to_string()
+                                    } else if let Some(days) = game.days_since_played {
+                                        if lang.is_fa() {
+                                            format!("آخرین اجرا: {days} روز پیش")
+                                        } else {
+                                            format!("Last played {days} days ago")
+                                        }
+                                    } else {
+                                        String::new()
+                                    };
+                                    rsx! {
+                                        div { key: "steam-{game.app_id}", class: "wm-list-row",
+                                            div { class: "wm-grow wm-stack-sm", style: "gap: 2px;",
+                                                div { class: "wm-row-sm wm-wrap",
+                                                    span { style: "font-weight: 600;", "{game.name}" }
+                                                    span { class: "wm-badge wm-badge-check", "{detail}" }
+                                                    span { class: "wm-badge wm-badge-neutral ltr-block", "AppID {game.app_id}" }
+                                                }
+                                                div { class: "wm-xs wm-mono wm-truncate ltr-block", "{game.install_path}" }
+                                            }
+                                            span { class: "wm-bytes-col", "{format_bytes(game.size_bytes)}" }
+                                            div { class: "wm-row-sm",
+                                                button {
+                                                    class: "wm-btn wm-btn-danger wm-btn-xs",
+                                                    onclick: move |_| {
+                                                        let id = aid.clone();
+                                                        let cur_lang = *ctx.lang.peek();
+                                                        spawn(async move {
+                                                            match crate::v2_commands::launch_steam_uninstall_cmd(id).await {
+                                                                Ok(()) => ctx.push_toast("info", cur_lang.t("Opened Steam uninstall dialog.", "پنجره حذف رسمی Steam باز شد.")),
+                                                                Err(e) => ctx.push_toast("error", e),
+                                                            }
+                                                        });
+                                                    },
+                                                    Icon { kind: IconKind::Trash, size: 12 }
+                                                    span { "{lang.t(\"Uninstall in Steam\", \"حذف با Steam\")}" }
+                                                }
+                                                button {
+                                                    class: "wm-btn wm-btn-ghost wm-btn-icon",
+                                                    aria_label: "{lang.t(\"Open in Explorer\", \"نمایش در Explorer\")}",
+                                                    onclick: move |_| open_path_async(ctx, ipath.clone()),
+                                                    Icon { kind: IconKind::FolderOpen, size: 14 }
                                                 }
                                             }
                                         }

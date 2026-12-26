@@ -1104,7 +1104,108 @@ pub fn query_inaccessible_summary(drive_root: &str) -> (usize, Vec<String>, Opti
     (count, sample, indexed_at)
 }
 
-/// Exports the current explorer directory listing to CSV or JSON in `%LOCALAPPDATA%\WinMedic\reports`.
+fn format_report_bytes(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = KB * 1024.0;
+    const GB: f64 = MB * 1024.0;
+    let b = bytes as f64;
+    if b >= GB || (b >= MB && (b / MB).round() >= 1024.0) {
+        format!("{:.2} GB", b / GB)
+    } else if b >= MB {
+        format!("{:.1} MB", b / MB)
+    } else if b >= KB {
+        format!("{:.0} KB", b / KB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+/// Builds a human-readable plain-text Space Report (`SpaceReport.txt`) with an indented folder tree
+/// (depth <= 5, >= 500 MB) and the top 40 largest files with full paths and virtual disk annotations.
+pub fn build_space_tree_report_text(
+    conn: &Connection,
+    drive_root: &str,
+    root_path: &str,
+    total_bytes: u64,
+    free_bytes: u64,
+) -> String {
+    let mut out = String::new();
+    let now_str = Utc::now().format("%Y-%m-%d %H:%M UTC");
+    let used = total_bytes.saturating_sub(free_bytes);
+    out.push_str(&format!("WinMedic Space Report · {root_path} · {now_str}\n"));
+    if total_bytes > 0 {
+        out.push_str(&format!(
+            "{} used of {}, {} free\n",
+            format_report_bytes(used),
+            format_report_bytes(total_bytes),
+            format_report_bytes(free_bytes)
+        ));
+    }
+    out.push_str("Folders shown down to 5 levels (>= 500 MB) + Top 40 largest files.\n\n");
+
+    out.push_str("Biggest Folders\n---------------\n");
+    const MIN_FOLDER_BYTES: u64 = 500 * 1024 * 1024;
+    let mut stack: Vec<(String, usize)> = vec![(root_path.to_string(), 0)];
+    let mut written_dirs = 0usize;
+    while let Some((parent, depth)) = stack.pop() {
+        if depth >= 5 || written_dirs >= 250 {
+            continue;
+        }
+        let mut stmt = match conn.prepare(
+            "SELECT path, size_bytes FROM entries
+             WHERE drive_root = ?1 AND parent_path = ?2 COLLATE NOCASE AND is_dir = 1 AND size_bytes >= ?3
+             ORDER BY size_bytes DESC LIMIT 30",
+        ) {
+            Ok(s) => s,
+            Err(_) => break,
+        };
+        let rows: Vec<(String, u64)> = stmt
+            .query_map(params![drive_root, parent, MIN_FOLDER_BYTES as i64], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?.max(0) as u64))
+            })
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .collect();
+        for (p, sz) in &rows {
+            let indent = "  ".repeat(depth);
+            out.push_str(&format!("{:>10}  {indent}{p}\n", format_report_bytes(*sz)));
+            written_dirs += 1;
+        }
+        for (p, _) in rows.into_iter().rev() {
+            stack.push((p, depth + 1));
+        }
+    }
+
+    out.push_str("\nBiggest Files\n-------------\n");
+    let wsl_bases = crate::utils::disk_label::load_wsl_distro_bases();
+    let norm_prefix = format!(
+        "{}\\",
+        root_path.trim().trim_end_matches('\\')
+    );
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT path, size_bytes FROM entries
+         WHERE drive_root = ?1 AND is_dir = 0 AND path LIKE ?2 ESCAPE '^' COLLATE NOCASE
+         ORDER BY size_bytes DESC LIMIT 40",
+    ) {
+        let pat = format!("{}%", escape_sqlite_like(&norm_prefix));
+        if let Ok(rows) = stmt.query_map(params![drive_root, pat], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?.max(0) as u64))
+        }) {
+            for (p, sz) in rows.flatten() {
+                let tag = crate::utils::disk_label::describe_virtual_disk_with_list(&p, &wsl_bases)
+                    .map(|(en, _)| format!("  [{en}]"))
+                    .unwrap_or_default();
+                out.push_str(&format!("{:>10}  {p}{tag}\n", format_report_bytes(sz)));
+            }
+        }
+    }
+    out
+}
+
+/// Exports the current explorer directory listing to CSV, JSON, or plain-text Tree Report (`txt`)
+/// in `%LOCALAPPDATA%\WinMedic\reports`.
 pub fn export_explorer_view(
     drive_root: &str,
     target_path: Option<&str>,
@@ -1115,7 +1216,19 @@ pub fn export_explorer_view(
     fs::create_dir_all(&dir).map_err(|e| format!("Failed creating reports dir: {e}"))?;
     let stamp = Utc::now().format("%Y%m%d_%H%M%S");
 
-    let (ext, content) = if format.eq_ignore_ascii_case("csv") {
+    let (ext, content) = if format.eq_ignore_ascii_case("txt") {
+        let conn = open_index_db(&default_index_db_path())?;
+        let norm_drive = normalize_drive_root(drive_root);
+        let (total, free) = get_drive_space(&norm_drive);
+        let text = build_space_tree_report_text(
+            &conn,
+            &norm_drive,
+            &report.current_path,
+            total,
+            free,
+        );
+        ("txt", text)
+    } else if format.eq_ignore_ascii_case("csv") {
         let mut lines = vec!["Name,Path,Type,SizeBytes,Items,Bucket".to_string()];
         for c in &report.children {
             let safe_name = c.name.replace('"', "\"\"");

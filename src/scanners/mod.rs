@@ -20,6 +20,7 @@ pub mod registry_clean;
 pub mod security_posture;
 pub mod space_lens;
 pub mod startup_manager;
+pub mod steam_games;
 pub mod system_info;
 pub mod system_monitor;
 pub mod temp_clean;

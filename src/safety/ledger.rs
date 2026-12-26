@@ -121,6 +121,116 @@ pub fn load_yearly_recap_from(path: &Path, year: i32) -> YearlyRecapStats {
     }
 }
 
+/// Computes the all-time cumulative space freed across `yearly_stats.json` and any prior
+/// archived `yearly_stats_<YYYY>.json` files in `dir` (zero extra file lock contention).
+pub fn load_lifetime_freed_bytes_in(dir: &Path) -> u64 {
+    let mut total = 0u64;
+    let Ok(rd) = fs::read_dir(dir) else {
+        return 0;
+    };
+    for ent in rd.flatten() {
+        let p = ent.path();
+        let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !(name == "yearly_stats.json"
+            || (name.starts_with("yearly_stats_") && name.ends_with(".json")))
+        {
+            continue;
+        }
+        if let Ok(raw) = fs::read_to_string(&p) {
+            if let Ok(stats) = serde_json::from_str::<YearlyRecapStats>(&raw) {
+                total = total.saturating_add(stats.total_freed_bytes);
+            }
+        }
+    }
+    total
+}
+
+pub fn load_lifetime_freed_bytes() -> u64 {
+    load_lifetime_freed_bytes_in(&app_data_dir())
+}
+
+fn fmt_share_bytes(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = KB * 1024.0;
+    const GB: f64 = MB * 1024.0;
+    let b = bytes as f64;
+    if b >= GB || (b >= MB && (b / MB).round() >= 1024.0) {
+        format!("{:.2} GB", b / GB)
+    } else if b >= MB {
+        format!("{:.1} MB", b / MB)
+    } else if b >= KB {
+        format!("{:.0} KB", b / KB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+/// Renders a standalone 1200x630 vector SVG Share Card showing reclaimed space & before/after free space.
+pub fn render_share_card_svg(
+    freed_bytes: u64,
+    cleaned_count: usize,
+    lifetime_freed_bytes: u64,
+    is_fa: bool,
+) -> String {
+    let freed_txt = fmt_share_bytes(freed_bytes);
+    let life_txt = fmt_share_bytes(lifetime_freed_bytes.max(freed_bytes));
+    let (title, sub, life_lbl, foot) = if is_fa {
+        (
+            "فضای آزادشده با WinMedic",
+            format!("{cleaned_count} مورد به‌صورت ایمن پاک‌سازی شد"),
+            format!("کل فضای آزادشده تا امروز: {life_txt}"),
+            "WinMedic v2 · ۱۰۰٪ Rust خالص · آفلاین و متن‌باز",
+        )
+    } else {
+        (
+            "Space Reclaimed with WinMedic",
+            format!("{cleaned_count} item(s) cleaned safely"),
+            format!("All-time space freed on this PC: {life_txt}"),
+            "WinMedic v2 · 100% Pure Rust · Offline & Open Source",
+        )
+    };
+    let dir = if is_fa { "rtl" } else { "ltr" };
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#141418"/>
+      <stop offset="100%" stop-color="#1E1F26"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#22C55E"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" rx="28" fill="url(#bg)"/>
+  <rect x="44" y="44" width="1112" height="542" rx="22" fill="none" stroke="#2D303A" stroke-width="2"/>
+  <rect x="88" y="90" width="180" height="8" rx="4" fill="url(#accent)"/>
+  <text x="600" y="185" text-anchor="middle" direction="{dir}" font-family="Segoe UI, Tahoma, sans-serif" font-size="34" font-weight="600" fill="#A1A1AA">{title}</text>
+  <text x="600" y="335" text-anchor="middle" font-family="Segoe UI, Tahoma, sans-serif" font-size="112" font-weight="800" fill="#22C55E">{freed_txt}</text>
+  <text x="600" y="410" text-anchor="middle" direction="{dir}" font-family="Segoe UI, Tahoma, sans-serif" font-size="28" fill="#E4E4E7">{sub}</text>
+  <rect x="300" y="455" width="600" height="52" rx="26" fill="#27272A"/>
+  <text x="600" y="489" text-anchor="middle" direction="{dir}" font-family="Segoe UI, Tahoma, sans-serif" font-size="22" font-weight="600" fill="#38BDF8">{life_lbl}</text>
+  <text x="600" y="556" text-anchor="middle" direction="{dir}" font-family="Segoe UI, Tahoma, sans-serif" font-size="18" fill="#71717A">{foot}</text>
+</svg>"##
+    )
+}
+
+pub fn save_share_card_svg(
+    path: &Path,
+    freed_bytes: u64,
+    cleaned_count: usize,
+    is_fa: bool,
+) -> Result<String, String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Failed creating dir: {e}"))?;
+    }
+    let svg = render_share_card_svg(freed_bytes, cleaned_count, load_lifetime_freed_bytes(), is_fa);
+    fs::write(path, svg).map_err(|e| format!("Failed saving share card SVG: {e}"))?;
+    Ok(path.to_string_lossy().to_string())
+}
+
 /// Parses a Windows Vista/10/11 Recycle Bin `$I` metadata file to extract the original path
 /// and Windows FILETIME deletion timestamp.
 /// Format v2 (Win10/11): [0..8]=u64 version(2), [8..16]=i64 size, [16..24]=i64 filetime, [24..28]=u32 path_chars, [28..]=UTF-16LE path
@@ -497,5 +607,45 @@ mod tests {
         let root =
             drive_recycle_root_for(r"\\?\D:\Users\demo\file.txt").expect("must extract drive recycle root");
         assert_eq!(root, PathBuf::from(r"D:\$Recycle.Bin"));
+    }
+
+    #[test]
+    fn test_lifetime_freed_and_share_card_svg() {
+        let tmp = TestTempDir::new("winmedic_lifetime");
+        let cur_year = Utc::now().year();
+        let prev_year = cur_year - 1;
+        let s1 = YearlyRecapStats {
+            year: prev_year,
+            total_freed_bytes: 2_000_000_000,
+            total_cleanups: 4,
+            total_items_cleaned: 20,
+            by_category: HashMap::new(),
+            by_month: HashMap::new(),
+        };
+        let s2 = YearlyRecapStats {
+            year: cur_year,
+            total_freed_bytes: 3_500_000_000,
+            total_cleanups: 5,
+            total_items_cleaned: 25,
+            by_category: HashMap::new(),
+            by_month: HashMap::new(),
+        };
+        fs::write(
+            tmp.0.join(format!("yearly_stats_{prev_year}.json")),
+            serde_json::to_string(&s1).unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            tmp.0.join("yearly_stats.json"),
+            serde_json::to_string(&s2).unwrap(),
+        )
+        .unwrap();
+
+        assert_eq!(load_lifetime_freed_bytes_in(&tmp.0), 5_500_000_000);
+
+        let svg_en = render_share_card_svg(1_500_000_000, 12, 5_500_000_000, false);
+        assert!(svg_en.contains("<svg") && svg_en.contains("Space Reclaimed with WinMedic"));
+        let svg_fa = render_share_card_svg(1_500_000_000, 12, 5_500_000_000, true);
+        assert!(svg_fa.contains("direction=\"rtl\"") && svg_fa.contains("WinMedic"));
     }
 }

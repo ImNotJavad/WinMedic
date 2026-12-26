@@ -49,6 +49,7 @@ fn print_usage_to(to_stderr: bool) {
         "  --scan [--json]",
         "  --who-locks <path> [--json]",
         "  --render-preview <dir>",
+        "  --demo             (GUI mode: synthetic demo data, never touches real files)",
         "  --inspect <path>   (GUI mode: inspect path in Cleanup Inspector)",
     ];
     for l in lines {
@@ -58,6 +59,11 @@ fn print_usage_to(to_stderr: bool) {
             write_stdout_line(l);
         }
     }
+}
+
+/// Returns true when launched with `--demo` (synthetic showcase data; read-only).
+pub fn parse_demo_flag(args: &[String]) -> bool {
+    args.iter().skip(1).any(|a| a == "--demo")
 }
 
 /// Extracts an optional `--inspect <path>` argument passed by the Windows Explorer context menu.
@@ -85,7 +91,10 @@ pub fn parse_cli_args(args: &[String]) -> Option<CliCommand> {
         return None;
     }
 
-    // Valid GUI-launch `--inspect <path>` invocation (no other unknown flags)
+    // Valid GUI-launch `--demo` or `--inspect <path>` invocations
+    if args.len() == 2 && args[1] == "--demo" {
+        return None;
+    }
     if args.len() == 3 && args[1] == "--inspect" && !args[2].trim().is_empty() && !args[2].starts_with("--") {
         return None;
     }
@@ -532,6 +541,25 @@ pub fn try_run_cli() -> Option<i32> {
                             details: res.errors.join("; "),
                         }
                     }
+                    "hibernation_mode" => {
+                        let mode = arg.unwrap_or_else(|| "reduced".to_string());
+                        match crate::utils::hibernation::set_hibernation_mode(&mode) {
+                            Ok((en, fa)) => ElevatedOpResult {
+                                success: true,
+                                message_en: en,
+                                message_fa: fa,
+                                freed_bytes: 0,
+                                details: mode,
+                            },
+                            Err(e) => ElevatedOpResult {
+                                success: false,
+                                message_en: e.clone(),
+                                message_fa: e.clone(),
+                                freed_bytes: 0,
+                                details: e,
+                            },
+                        }
+                    }
                     other => ElevatedOpResult {
                         success: false,
                         message_en: format!("Unsupported elevated op: {other}"),
@@ -567,6 +595,8 @@ mod tests {
     #[test]
     fn test_cli_flag_parser() {
         assert_eq!(parse_cli_args(&["winmedic.exe".into()]), None);
+        assert_eq!(parse_cli_args(&["winmedic.exe".into(), "--demo".into()]), None);
+        assert!(parse_demo_flag(&["winmedic.exe".into(), "--demo".into()]));
         assert_eq!(
             parse_cli_args(&[
                 "winmedic.exe".into(),

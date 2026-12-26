@@ -194,6 +194,11 @@ pub fn OverviewPage(
                                     span { class: "ltr-block", "{format_bytes(total_bytes)}" }
                                 }
                             }
+                            if (ctx.lifetime_freed_bytes)() > 0 {
+                                span { class: "wm-badge wm-badge-safe ltr-block", style: "margin-inline-start: 8px;",
+                                    "{lang.t(\"All-time freed\", \"کل فضای آزادشده\")}: {format_bytes((ctx.lifetime_freed_bytes)())}"
+                                }
+                            }
                         }
                     }
 

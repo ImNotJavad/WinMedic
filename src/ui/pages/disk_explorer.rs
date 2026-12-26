@@ -211,9 +211,16 @@ pub fn DiskExplorerPage() -> Element {
                 }
 
                 div { class: "wm-row-sm",
-                    for fmt in ["csv", "json"] {
+                    for fmt in ["txt", "csv", "json"] {
                         {
                             let f_str = fmt.to_string();
+                            let f_lbl = if fmt == "txt" {
+                                lang.t("Tree TXT", "گزارش متنی")
+                            } else if fmt == "csv" {
+                                "CSV"
+                            } else {
+                                "JSON"
+                            };
                             rsx! {
                                 button {
                                     key: "{fmt}",
@@ -238,7 +245,7 @@ pub fn DiskExplorerPage() -> Element {
                                         });
                                     },
                                     Icon { kind: IconKind::Download, size: 12 }
-                                    span { "{fmt.to_uppercase()}" }
+                                    span { "{f_lbl}" }
                                 }
                             }
                         }
@@ -447,9 +454,15 @@ pub fn DiskExplorerPage() -> Element {
                                             row_note_fa: None,
                                         };
                                         let p_nav = entry.path.clone();
+                                        let p_copy = entry.path.clone();
                                         let p_open = entry.path.clone();
                                         let dr = n.drive_root.clone();
                                         let is_dir = entry.is_dir;
+                                        let vdisk_badge = if !is_dir && (entry.name.to_lowercase().ends_with(".vhdx") || entry.name.to_lowercase().ends_with(".avhdx")) {
+                                            crate::utils::disk_label::describe_virtual_disk(&entry.path)
+                                        } else {
+                                            None
+                                        };
                                         rsx! {
                                             div { key: "{entry.path}", class: "wm-list-row",
                                                 input {
@@ -474,16 +487,37 @@ pub fn DiskExplorerPage() -> Element {
                                                     div { class: "wm-row-sm wm-wrap",
                                                         Icon { kind: if is_dir { IconKind::FolderOpen } else { IconKind::FileBox }, size: 14 }
                                                         span { style: "font-weight: 600;", "{entry.name}" }
+                                                        if let Some((ref en, ref fa)) = vdisk_badge {
+                                                            span { class: "wm-badge wm-badge-net", "{lang.t(en, fa)}" }
+                                                        }
                                                         SafetyMark { verdict: entry.verdict.clone() }
                                                     }
                                                     div { class: "wm-xs wm-mono wm-truncate ltr-block", "{entry.path}" }
                                                 }
                                                 span { class: "wm-bytes-col", "{format_bytes(entry.size_bytes)}" }
-                                                button {
-                                                    class: "wm-btn wm-btn-ghost wm-btn-icon",
-                                                    aria_label: "{lang.t(\"Open in Explorer\", \"نمایش در Explorer\")}",
-                                                    onclick: move |_| open_path_async(ctx, p_open.clone()),
-                                                    Icon { kind: IconKind::FolderOpen, size: 14 }
+                                                div { class: "wm-row-sm",
+                                                    button {
+                                                        class: "wm-btn wm-btn-ghost wm-btn-xs",
+                                                        title: "{lang.t(\"Copy full path\", \"کپی مسیر کامل\")}",
+                                                        aria_label: "{lang.t(\"Copy path\", \"کپی مسیر\")}",
+                                                        onclick: move |_| {
+                                                            let txt = p_copy.clone();
+                                                            let cur_lang = *ctx.lang.peek();
+                                                            spawn(async move {
+                                                                match crate::v2_commands::copy_text_to_clipboard_cmd(txt).await {
+                                                                    Ok(()) => ctx.push_toast("success", cur_lang.t("Path copied to clipboard.", "مسیر در کلیپ‌بورد کپی شد.")),
+                                                                    Err(e) => ctx.push_toast("error", e),
+                                                                }
+                                                            });
+                                                        },
+                                                        "{lang.t(\"Copy\", \"کپی\")}"
+                                                    }
+                                                    button {
+                                                        class: "wm-btn wm-btn-ghost wm-btn-icon",
+                                                        aria_label: "{lang.t(\"Open in Explorer\", \"نمایش در Explorer\")}",
+                                                        onclick: move |_| open_path_async(ctx, p_open.clone()),
+                                                        Icon { kind: IconKind::FolderOpen, size: 14 }
+                                                    }
                                                 }
                                             }
                                         }

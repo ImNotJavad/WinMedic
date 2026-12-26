@@ -649,7 +649,7 @@ pub fn CelebrationOverlay(on_put_back: EventHandler<String>) -> Element {
                             }
                         }
                     }
-                    div { class: "wm-row", style: "justify-content: center; margin-top: 8px;",
+                    div { class: "wm-row", style: "justify-content: center; margin-top: 8px; flex-wrap: wrap;",
                         if let Some(bid) = batch_id {
                             button {
                                 class: "wm-btn wm-btn-sm",
@@ -660,6 +660,33 @@ pub fn CelebrationOverlay(on_put_back: EventHandler<String>) -> Element {
                                 Icon { kind: IconKind::Undo, size: 14 }
                                 span { "{lang.t(\"Put Back\", \"بازگردانی (Put Back)\")}" }
                             }
+                        }
+                        button {
+                            class: "wm-btn wm-btn-sm",
+                            onclick: move |_| {
+                                let fb = cel.freed_bytes;
+                                let cc = cel.cleaned_count;
+                                let is_fa = lang.is_fa();
+                                spawn(async move {
+                                    if let Some(file) = rfd::AsyncFileDialog::new()
+                                        .set_file_name("winmedic-freed.svg")
+                                        .add_filter("SVG Image", &["svg"])
+                                        .save_file()
+                                        .await
+                                    {
+                                        let p = file.path().to_string_lossy().to_string();
+                                        match crate::v2_commands::save_share_card_svg_cmd(p, fb, cc, is_fa).await {
+                                            Ok(_) => ctx.push_toast(
+                                                "success",
+                                                if is_fa { "کارت اشتراک‌گذاری (SVG) ذخیره شد." } else { "Share Card (.svg) saved!" },
+                                            ),
+                                            Err(e) => ctx.push_toast("error", e),
+                                        }
+                                    }
+                                });
+                            },
+                            Icon { kind: IconKind::Download, size: 14 }
+                            span { "{lang.t(\"Save Share Card (.svg)\", \"ذخیره کارت اشتراک (SVG)\")}" }
                         }
                         button {
                             class: "wm-btn wm-btn-primary wm-btn-sm",

@@ -16,6 +16,7 @@ pub const ALLOWED_ELEVATED_OPS: &[&str] = &[
     "take_ownership",
     "compact_wsl",
     "apply_debloat_admin",
+    "hibernation_mode",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

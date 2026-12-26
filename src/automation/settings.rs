@@ -73,6 +73,14 @@ pub struct WinMedicSettings {
     pub auto_ram_guard_flush_standby: bool,
     #[serde(default)]
     pub leftover_watcher_enabled: bool,
+    #[serde(default = "default_true")]
+    pub idle_battery_guard_enabled: bool,
+    #[serde(default)]
+    pub weekly_cache_reminder_enabled: bool,
+    #[serde(default)]
+    pub reminders_snoozed_until: Option<String>,
+    #[serde(default)]
+    pub last_reminder_sent_at: Option<String>,
 }
 
 fn default_auto_ram_guard_threshold_pct() -> u8 {
@@ -170,6 +178,10 @@ impl Default for WinMedicSettings {
             auto_ram_guard_cooldown_mins: default_auto_ram_guard_cooldown_mins(),
             auto_ram_guard_flush_standby: true,
             leftover_watcher_enabled: false,
+            idle_battery_guard_enabled: true,
+            weekly_cache_reminder_enabled: false,
+            reminders_snoozed_until: None,
+            last_reminder_sent_at: None,
         }
     }
 }

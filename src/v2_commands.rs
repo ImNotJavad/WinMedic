@@ -28,7 +28,10 @@ use crate::models::{ActionLogEntry, FixItemResult, ProgressEvent};
 use crate::safety::execute_cleanup_queue;
 use crate::safety::guard::evaluate_path_verdict;
 use crate::safety::knowledge::{all_entries, KnowledgeEntry};
-use crate::safety::ledger::{load_ledger, load_yearly_recap, put_back_batch, record_yearly_recap};
+use crate::safety::ledger::{
+    load_ledger, load_lifetime_freed_bytes, load_yearly_recap, put_back_batch,
+    record_yearly_recap, save_share_card_svg,
+};
 use crate::safety::process_control::{request_graceful_quit, GracefulQuitResult};
 use crate::safety::verdict::{
     BatchExecuteResult, CleanupBatchRecord, CleanupQueueItem, DeletionMode, PutBackResult,
@@ -1309,4 +1312,94 @@ pub async fn apply_fresh_win11_preset_cmd() -> Result<(WinMedicSettings, Debloat
     })
     .await
     .map_err(|e| format!("Fresh Win11 preset failed: {e}"))?
+}
+
+// ============================================================================
+// v2.2 Commands: Steam Unplayed Games, Hibernation Control, Clipboard,
+// Lifetime Stats, Share Card SVG, Snooze Reminders, Manual Update Check
+// ============================================================================
+
+pub async fn scan_unplayed_steam_games_cmd(
+    min_age_days: u64,
+    min_bytes: u64,
+) -> Result<crate::scanners::steam_games::SteamGamesReport, String> {
+    tokio::task::spawn_blocking(move || {
+        crate::scanners::steam_games::scan_unplayed_steam_games(min_age_days, min_bytes)
+    })
+    .await
+    .map_err(|e| format!("Steam games scan failed: {e}"))
+}
+
+pub async fn launch_steam_uninstall_cmd(app_id: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        crate::scanners::steam_games::launch_steam_uninstall(&app_id)
+    })
+    .await
+    .map_err(|e| format!("Steam uninstall launch failed: {e}"))?
+}
+
+pub async fn query_hibernation_status_cmd() -> Result<crate::utils::hibernation::HibernationStatus, String> {
+    tokio::task::spawn_blocking(crate::utils::hibernation::query_hibernation_status)
+        .await
+        .map_err(|e| format!("Hibernation probe failed: {e}"))
+}
+
+pub async fn set_hibernation_mode_cmd(mode: String) -> Result<(String, String), String> {
+    tokio::task::spawn_blocking(move || {
+        if is_elevated() {
+            crate::utils::hibernation::set_hibernation_mode(&mode)
+        } else {
+            let res = run_elevated_operation("hibernation_mode", Some(&mode))?;
+            if res.success {
+                Ok((res.message_en, res.message_fa))
+            } else {
+                Err(res.message_en)
+            }
+        }
+    })
+    .await
+    .map_err(|e| format!("Hibernation mode change failed: {e}"))?
+}
+
+pub async fn copy_text_to_clipboard_cmd(text: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || crate::utils::safe_fs::copy_text_to_clipboard(&text))
+        .await
+        .map_err(|e| format!("Clipboard copy failed: {e}"))?
+}
+
+pub async fn load_lifetime_freed_bytes_cmd() -> Result<u64, String> {
+    tokio::task::spawn_blocking(load_lifetime_freed_bytes)
+        .await
+        .map_err(|e| format!("Load lifetime stats failed: {e}"))
+}
+
+pub async fn save_share_card_svg_cmd(
+    path: String,
+    freed_bytes: u64,
+    cleaned_count: usize,
+    is_fa: bool,
+) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        save_share_card_svg(Path::new(&path), freed_bytes, cleaned_count, is_fa)
+    })
+    .await
+    .map_err(|e| format!("Save share card failed: {e}"))?
+}
+
+pub async fn snooze_reminders_24h_cmd() -> Result<WinMedicSettings, String> {
+    tokio::task::spawn_blocking(|| {
+        let mut s = load_settings();
+        s.reminders_snoozed_until =
+            Some(crate::automation::idle_power::snooze_until_iso(Utc::now(), 24));
+        save_settings(&s)?;
+        Ok(s)
+    })
+    .await
+    .map_err(|e| format!("Snooze reminders failed: {e}"))?
+}
+
+pub async fn check_for_updates_cmd() -> Result<crate::utils::update_check::UpdateCheckResult, String> {
+    tokio::task::spawn_blocking(crate::utils::update_check::check_latest_github_release)
+        .await
+        .map_err(|e| format!("Update check failed: {e}"))
 }

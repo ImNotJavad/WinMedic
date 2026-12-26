@@ -130,11 +130,57 @@ fn collect_chromium_cache_dirs(user_data_root: &Path) -> Vec<PathBuf> {
             }
         }
     }
-    let crx = user_data_root.join("GrShaderCache");
-    if crx.exists() && crx.is_dir() {
-        out.push(crx);
+    for extra in ["GrShaderCache", "ShaderCache", "GraphiteDawnCache"] {
+        let cand = user_data_root.join(extra);
+        if cand.exists() && cand.is_dir() && !is_reparse_point(&cand) {
+            out.push(cand);
+        }
     }
     out
+}
+
+/// Discovers embedded Chromium cache directories (`Cache`, `Code Cache`, `GPUCache`) inside an app
+/// folder ONLY when verified by Chromium's sibling structure (`Code Cache` / `GPUCache` / `Cache\Cache_Data`),
+/// guaranteeing we NEVER accidentally match an ordinary user data directory named `cache`.
+pub fn find_chromium_caches_under(root: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    if !root.is_dir() || is_reparse_point(root) {
+        return found;
+    }
+    let mut it = walkdir::WalkDir::new(root)
+        .max_depth(6)
+        .follow_links(false)
+        .into_iter();
+    while let Some(entry_res) = it.next() {
+        let Ok(entry) = entry_res else {
+            continue;
+        };
+        if !entry.file_type().is_dir() {
+            continue;
+        }
+        let p = entry.path();
+        if entry.depth() > 0 && is_reparse_point(p) {
+            it.skip_current_dir();
+            continue;
+        }
+        let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !matches!(name, "Cache" | "Code Cache" | "GPUCache") {
+            continue;
+        }
+        let Some(parent) = p.parent() else {
+            continue;
+        };
+        let is_chromium_layout = parent.join("Code Cache").is_dir()
+            || parent.join("GPUCache").is_dir()
+            || parent.join("Cache").join("Cache_Data").is_dir();
+        if is_chromium_layout {
+            found.push(p.to_path_buf());
+            it.skip_current_dir();
+        }
+    }
+    found
 }
 
 fn collect_electron_cache_dirs(app_root: &Path) -> Vec<PathBuf> {
@@ -457,7 +503,13 @@ pub fn scan_app_caches() -> AppCachesScanReport {
             category: "app",
             owning_procs: &["spotify.exe"],
             caution_reason: None,
-            paths: vec![local.join(r"Spotify\Data")],
+            paths: vec![
+                local.join(r"Spotify\Data"),
+                local.join(r"Spotify\Browser\Cache"),
+                local.join(r"Spotify\Browser\Code Cache"),
+                local.join(r"Spotify\Browser\GPUCache"),
+                local.join(r"Packages\SpotifyAB.SpotifyMusic_zpdnekdrzrea0\LocalCache\Spotify\Data"),
+            ],
         });
         specs.push(GroupSpec {
             id: "cache_spotify_offline",
@@ -474,16 +526,21 @@ pub fn scan_app_caches() -> AppCachesScanReport {
         });
         specs.push(GroupSpec {
             id: "cache_steam",
-            app_name: "Steam Shader & Web Cache",
+            app_name: "Steam Shader & Web Cache (All Libraries)",
             brand_key: "steam",
             knowledge_id: Some("app_steam"),
             category: "app",
             owning_procs: &["steam.exe"],
             caution_reason: None,
-            paths: vec![
-                local.join(r"Steam\htmlcache"),
-                PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\shadercache"),
-            ],
+            paths: {
+                let mut p = vec![local.join(r"Steam\htmlcache")];
+                let mut libs = crate::scanners::steam_games::steam_shader_cache_dirs();
+                if libs.is_empty() {
+                    libs.push(PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\shadercache"));
+                }
+                p.extend(libs);
+                p
+            },
         });
         specs.push(GroupSpec {
             id: "cache_gpu_shaders",
@@ -537,7 +594,11 @@ pub fn scan_app_caches() -> AppCachesScanReport {
             category: "app",
             owning_procs: &["Battle.net.exe"],
             caution_reason: None,
-            paths: vec![local.join(r"Blizzard Entertainment\BrowserCache")],
+            paths: {
+                let mut p = vec![local.join(r"Blizzard Entertainment\BrowserCache")];
+                p.extend(find_chromium_caches_under(&local.join("Battle.net")));
+                p
+            },
         });
         specs.push(GroupSpec {
             id: "cache_ea_ubisoft",
@@ -547,10 +608,38 @@ pub fn scan_app_caches() -> AppCachesScanReport {
             category: "app",
             owning_procs: &["EADesktop.exe", "upc.exe"],
             caution_reason: None,
-            paths: vec![
-                local.join(r"Electronic Arts\EA Desktop\cache"),
-                local.join(r"Ubisoft Game Launcher\cache"),
-            ],
+            paths: {
+                let mut p = find_chromium_caches_under(&local.join(r"Electronic Arts\EA Desktop"));
+                p.extend(find_chromium_caches_under(&local.join("Ubisoft Game Launcher")));
+                p
+            },
+        });
+        specs.push(GroupSpec {
+            id: "cache_riot_gog",
+            app_name: "Riot Client & GOG Galaxy Cache",
+            brand_key: "gaming",
+            knowledge_id: None,
+            category: "app",
+            owning_procs: &["RiotClientServices.exe", "GalaxyClient.exe"],
+            caution_reason: None,
+            paths: {
+                let mut p = find_chromium_caches_under(&local.join(r"Riot Games\Riot Client"));
+                p.extend(find_chromium_caches_under(&local.join(r"GOG.com\Galaxy")));
+                p
+            },
+        });
+        // New Microsoft Teams (MSIX WebView2) cache — settings & sign-in stay untouched
+        specs.push(GroupSpec {
+            id: "cache_teams_new",
+            app_name: "Microsoft Teams (New MSIX WebView2)",
+            brand_key: "slack",
+            knowledge_id: Some("app_slack_teams"),
+            category: "app",
+            owning_procs: &["ms-teams.exe", "teams.exe"],
+            caution_reason: None,
+            paths: find_chromium_caches_under(
+                &local.join(r"Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams\EBWebView"),
+            ),
         });
         // Note: `execute_cleanup_queue` detects `is_temp_root_dir` / `cache_user_temp` and cleans ONLY
         // unlocked children inside `%TEMP%` without ever deleting or recycling the `%TEMP%` root folder itself.
@@ -582,13 +671,18 @@ pub fn scan_app_caches() -> AppCachesScanReport {
         });
         specs.push(GroupSpec {
             id: "cache_discord",
-            app_name: "Discord",
+            app_name: "Discord (Stable / PTB / Canary)",
             brand_key: "discord",
             knowledge_id: Some("app_discord"),
             category: "app",
-            owning_procs: &["discord.exe"],
+            owning_procs: &["discord.exe", "discordptb.exe", "discordcanary.exe"],
             caution_reason: None,
-            paths: collect_electron_cache_dirs(&roaming.join("discord")),
+            paths: {
+                let mut p = collect_electron_cache_dirs(&roaming.join("discord"));
+                p.extend(collect_electron_cache_dirs(&roaming.join("discordptb")));
+                p.extend(collect_electron_cache_dirs(&roaming.join("discordcanary")));
+                p
+            },
         });
         let mut slack_teams = collect_electron_cache_dirs(&roaming.join("Slack"));
         slack_teams.extend(collect_electron_cache_dirs(&roaming.join(r"Microsoft\Teams")));
@@ -753,6 +847,19 @@ mod tests {
         fs::create_dir_all(opera.join("GPUCache")).unwrap();
         let opera_dirs = collect_opera_cache_dirs(&opera);
         assert_eq!(opera_dirs.len(), 2);
+
+        // ChromiumCachesUnder MUST find verified Chromium caches and IGNORE ordinary folders named `cache`
+        let launcher_root = dir.join("MockLauncher");
+        fs::create_dir_all(launcher_root.join(r"browser\Cache\Cache_Data")).unwrap();
+        fs::create_dir_all(launcher_root.join(r"browser\GPUCache")).unwrap();
+        fs::create_dir_all(launcher_root.join(r"user_saves\Cache")).unwrap(); // NOT Chromium!
+        let found = find_chromium_caches_under(&launcher_root);
+        assert!(found.iter().any(|p| p.ends_with(r"browser\Cache")));
+        assert!(found.iter().any(|p| p.ends_with(r"browser\GPUCache")));
+        assert!(
+            !found.iter().any(|p| p.ends_with(r"user_saves\Cache")),
+            "ordinary non-Chromium cache folder must never be matched"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
