@@ -1,12 +1,10 @@
-# Dependencies
-node_modules/
+# Rust build artifacts
+/target/
+*.pdb
 
-# Frontend build output
-dist/
-
-# Tauri / Rust build & auto-generated schema artifacts
-src-tauri/target/
-src-tauri/gen/
+# Release bundle staging
+release-assets/
+/dist/
 
 # Logs & local environment files
 *.log

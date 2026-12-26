@@ -1,0 +1,50 @@
+<!-- WinMedic v2.0.0 — WiX v4 Per-User MSI Installer Definition -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="WinMedic"
+    Manufacturer="WinMedic Contributors"
+    Version="2.0.0.0"
+    UpgradeCode="8E7C31F9-4F4B-4F3B-9C4D-9B78E1A2C201"
+    Scope="perUser">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of WinMedic is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Icon Id="WinMedicIcon.ico" SourceFile="..\..\assets\icons\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="WinMedicIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/WinMedic/WinMedic" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="WinMedic" />
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="WinMedic" />
+    </StandardDirectory>
+
+    <ComponentGroup Id="ProductComponents" Directory="INSTALLFOLDER">
+      <Component Id="MainExecutable" Guid="8E7C31F9-4F4B-4F3B-9C4D-9B78E1A2C202">
+        <File Id="WinMedicExe" Source="..\..\target\release\winmedic.exe" KeyPath="yes" />
+        <Shortcut
+          Id="StartMenuShortcut"
+          Directory="ApplicationProgramsFolder"
+          Name="WinMedic"
+          Description="WinMedic v2 — Pure-Rust Windows Storage, RAM &amp; Repair Suite"
+          Icon="WinMedicIcon.ico"
+          WorkingDirectory="INSTALLFOLDER"
+          Advertise="no" />
+        <RemoveFolder Id="RemoveAppProgramsFolder" Directory="ApplicationProgramsFolder" On="uninstall" />
+        <RegistryValue
+          Root="HKCU"
+          Key="Software\WinMedic"
+          Name="Installed"
+          Type="integer"
+          Value="1" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="MainFeature" Title="WinMedic Desktop &amp; CLI" Level="1">
+      <ComponentGroupRef Id="ProductComponents" />
+    </Feature>
+  </Package>
+</Wix>

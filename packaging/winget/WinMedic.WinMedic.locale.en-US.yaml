@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: WinMedic.WinMedic
+PackageVersion: 2.0.0
+PackageLocale: en-US
+Publisher: WinMedic Contributors
+PublisherUrl: https://github.com/WinMedic/WinMedic
+PackageName: WinMedic
+PackageUrl: https://github.com/WinMedic/WinMedic
+License: MIT
+ShortDescription: Pure-Rust Windows storage analyzer, RAM & services optimizer, File Locksmith, debloat toolkit, and core diagnostics suite.
+Description: WinMedic v2 is a 100% pure-Rust offline Windows suite featuring disk intelligence with SQLite Time Machine diff, safe cleanup with Recycle Bin Put Back, Dev & AI cache management, 4-layer RAM & Windows Services Optimizer with live TCP/UDP inspection & Memory Leak Watcher, File Locksmith, reversible Windows 11 Debloat & Privacy, and Explorer Context Menu Cleaner.
+Tags:
+  - cleaner
+  - disk-space
+  - ram-optimizer
+  - file-locksmith
+  - context-menu
+  - debloat
+  - uninstaller
+  - developer-tools
+  - diagnostics
+  - windows
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

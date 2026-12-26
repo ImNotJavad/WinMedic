@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+PackageIdentifier: WinMedic.WinMedic
+PackageVersion: 2.0.0
+InstallerLocale: en-US
+Scope: user
+UpgradeBehavior: install
+Commands:
+  - winmedic
+Installers:
+  - Architecture: x64
+    InstallerType: inno
+    InstallerUrl: https://github.com/WinMedic/WinMedic/releases/download/v2.0.0/WinMedic-2.0.0-x64-inno-setup.exe
+    InstallerSha256: REPLACE_WITH_INNO_SHA256
+  - Architecture: x64
+    InstallerType: nullsoft
+    InstallerUrl: https://github.com/WinMedic/WinMedic/releases/download/v2.0.0/WinMedic-2.0.0-x64-setup.exe
+    InstallerSha256: REPLACE_WITH_NSIS_SHA256
+  - Architecture: x64
+    InstallerType: zip
+    NestedInstallerType: portable
+    NestedInstallerFiles:
+      - RelativeFilePath: winmedic.exe
+        PortableCommandAlias: winmedic
+    InstallerUrl: https://github.com/WinMedic/WinMedic/releases/download/v2.0.0/WinMedic-2.0.0-x64-portable.zip
+    InstallerSha256: REPLACE_WITH_PORTABLE_ZIP_SHA256
+ManifestType: installer
+ManifestVersion: 1.6.0

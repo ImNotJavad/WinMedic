@@ -1,0 +1,240 @@
+/* ==========================================================================
+   WinMedic v2 Design Tokens — Warm Graphite Minimalism + Ballast Chart Grammar
+   ========================================================================== */
+
+:root {
+  /* Typography families */
+  --wm-font-fa: "Vazirmatn", "Segoe UI", Tahoma, sans-serif;
+  --wm-font-en: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --wm-font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+
+  /* Surfaces (Warm Graphite — Light Mode) */
+  --wm-surface-base: #F6F5F3;
+  --wm-surface-sidebar: #F2F0ED;
+  --wm-surface-card: #FFFFFF;
+  --wm-surface-raised: #FFFFFF;
+  --wm-surface-card-hover: #F4F2EF;
+  --wm-surface-glass: rgba(255, 255, 255, 0.86);
+  --wm-surface-overlay: rgba(23, 22, 21, 0.42);
+  --wm-fill-secondary: #EFEDEA;
+  --wm-fill-secondary-hover: #E8E6E2;
+  --wm-fill-secondary-pressed: #DFDCD8;
+
+  /* Hairlines (0.5px / 1px subtle borders instead of shadows) */
+  --wm-border-subtle: #E6E3DF;
+  --wm-border-strong: #D5D2CD;
+
+  /* Ink & Text Hierarchy (WCAG AA >= 4.5:1 verified on card, base & subcard) */
+  --wm-text-primary: #2E2D2B;
+  --wm-text-secondary: #53514D;
+  --wm-text-tertiary: #66635E;
+
+  /* Actions (One monochrome primary plate per window) */
+  --wm-action-primary: #353431;
+  --wm-action-primary-hover: #252422;
+  --wm-action-primary-pressed: #1A1918;
+  --wm-on-action-primary: #FFFFFF;
+  --wm-action-primary-yield: #E8E6E2;
+  --wm-on-action-yield: #2E2D2B;
+
+  --wm-action-destructive: #D1312A;
+  --wm-action-destructive-hover: #B82923;
+  --wm-on-action-destructive: #FFFFFF;
+
+  /* Actionable Hazard ONLY (Ballast Magenta Rule) */
+  --wm-hazard: #A8126A;
+  --wm-hazard-fill: #FBEAF4;
+
+  /* Shape-First Safety Verdict Tokens */
+  --wm-status-safe-text: #1F7A35;
+  --wm-status-safe-fill: #E6F4EA;
+  --wm-status-quit-text: #175B8A;
+  --wm-status-quit-fill: #E6F1F9;
+  --wm-status-check-text: #8A5300;
+  --wm-status-check-fill: #FAEEDA;
+  --wm-status-danger-text: #B4302A;
+  --wm-status-danger-fill: #FBE8E5;
+  --wm-status-protected-text: #5A5853;
+  --wm-status-protected-fill: #EFEDEA;
+
+  /* Okabe-Ito Color-Blind-Safe Disk Breakdown Palette */
+  --wm-chart-caches: #56B4E9;
+  --wm-chart-dev: #0072B2;
+  --wm-chart-large: #E69F00;
+  --wm-chart-apps: #D55E00;
+  --wm-chart-leftovers: #CC79A7;
+  --wm-chart-system: #CFC6B0;
+  --wm-chart-other: #8C8983;
+  --wm-chart-free: #E6E3DF;
+  --wm-chart-trash-bg: #DDD5C1;
+  --wm-chart-trash-stripe: rgba(91, 107, 120, 0.48);
+
+  /* Everything Else 4-Bucket Guide Palette */
+  --wm-bucket-apps: #3E8FD3;
+  --wm-bucket-user: #D39B2F;
+  --wm-bucket-safe: #CC6655;
+  --wm-bucket-os: #8A8781;
+  --wm-bucket-label: #FFFFFF;
+
+  /* Ballast 5 Depth Bands (Treemap & Weight Bars — Light) */
+  --wm-depth-0: #E5ECEF;
+  --wm-depth-1: #C2D9E5;
+  --wm-depth-2: #7FB0C9;
+  --wm-depth-3: #2F7094;
+  --wm-depth-4: #183E58;
+  --wm-depth-label-light: #1A2B36;
+  --wm-depth-label-dark: #F6F5F3;
+
+  /* GitHub PR State Icon Colors (Icons only) */
+  --wm-pr-open: #1A7F37;
+  --wm-pr-merged: #8250DF;
+  --wm-pr-closed: #CF222E;
+
+  /* Shape Radii (Pills for Actions vs 8px md for Value Controls) */
+  --wm-radius-xs: 4px;
+  --wm-radius-sm: 6px;
+  --wm-radius-md: 8px;
+  --wm-radius-lg: 14px;
+  --wm-radius-xl: 18px;
+  --wm-radius-pill: 9999px;
+
+  /* Motion Grammar (Exits faster than Entrances; zero idle loops) */
+  --wm-dur-exit: 140ms;
+  --wm-dur-state: 180ms;
+  --wm-dur-enter: 280ms;
+  --wm-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Health Score Ring Semantic Tokens (Light) */
+  --wm-ring-track: #E6E3DF;
+  --wm-ring-good: #1F7A35;
+  --wm-ring-fair: #175B8A;
+  --wm-ring-warn: #8A5300;
+  --wm-ring-poor: #B4302A;
+
+  /* Code block terminal surface */
+  --wm-code-bg: #1B1A19;
+  --wm-code-text: #ECEAE6;
+}
+
+.dark {
+  /* Surfaces (Warm Graphite — Dark Mode) */
+  --wm-surface-base: #171615;
+  --wm-surface-sidebar: #141312;
+  --wm-surface-card: #1E1D1C;
+  --wm-surface-raised: #2B2A28;
+  --wm-surface-card-hover: #2A2927;
+  --wm-surface-glass: rgba(30, 29, 28, 0.88);
+  --wm-surface-overlay: rgba(0, 0, 0, 0.64);
+  --wm-fill-secondary: #282725;
+  --wm-fill-secondary-hover: #2F2E2C;
+  --wm-fill-secondary-pressed: #373533;
+
+  /* Hairlines */
+  --wm-border-subtle: #302F2D;
+  --wm-border-strong: #3D3B38;
+
+  /* Ink & Text Hierarchy (WCAG AA >= 4.5:1 verified on card, raised & subcard) */
+  --wm-text-primary: #ECEAE6;
+  --wm-text-secondary: #B8B5AE;
+  --wm-text-tertiary: #9E9B95;
+
+  /* Actions */
+  --wm-action-primary: #ECEAE6;
+  --wm-action-primary-hover: #FFFFFF;
+  --wm-action-primary-pressed: #DCD9D3;
+  --wm-on-action-primary: #171615;
+  --wm-action-primary-yield: #2F2E2C;
+  --wm-on-action-yield: #ECEAE6;
+
+  --wm-action-destructive: #D9372D;
+  --wm-action-destructive-hover: #E5483F;
+  --wm-on-action-destructive: #FFFFFF;
+
+  /* Actionable Hazard ONLY */
+  --wm-hazard: #F26BB5;
+  --wm-hazard-fill: #38182B;
+
+  /* Safety Verdict Tokens */
+  --wm-status-safe-text: #5FD36B;
+  --wm-status-safe-fill: #1B2E22;
+  --wm-status-quit-text: #6CC3F0;
+  --wm-status-quit-fill: #182936;
+  --wm-status-check-text: #F2B84B;
+  --wm-status-check-fill: #332910;
+  --wm-status-danger-text: #F47468;
+  --wm-status-danger-fill: #321B19;
+  --wm-status-protected-text: #A9A6A0;
+  --wm-status-protected-fill: #282725;
+
+  /* Okabe-Ito Disk Breakdown — Dark */
+  --wm-chart-caches: #6CC3F0;
+  --wm-chart-dev: #3A94D0;
+  --wm-chart-large: #F0B020;
+  --wm-chart-apps: #E8772A;
+  --wm-chart-leftovers: #DA93BA;
+  --wm-chart-system: #5B5343;
+  --wm-chart-other: #7A7771;
+  --wm-chart-free: #2D2C29;
+  --wm-chart-trash-bg: #4A4336;
+  --wm-chart-trash-stripe: rgba(190, 200, 210, 0.42);
+
+  /* Everything Else 4-Bucket Guide — Dark */
+  --wm-bucket-apps: #5AA9E6;
+  --wm-bucket-user: #E3B04B;
+  --wm-bucket-safe: #D9786A;
+  --wm-bucket-os: #6E6B66;
+  --wm-bucket-label: #171615;
+
+  /* Ballast 5 Depth Bands — Dark (Inverted: heavier = brighter) */
+  --wm-depth-0: #223544;
+  --wm-depth-1: #2C4D65;
+  --wm-depth-2: #346282;
+  --wm-depth-3: #6FA9CE;
+  --wm-depth-4: #B4DDF2;
+  --wm-depth-label-light: #ECEAE6;
+  --wm-depth-label-dark: #101A22;
+
+  /* Health Score Ring Semantic Tokens (Dark) */
+  --wm-ring-track: #302F2D;
+  --wm-ring-good: #5FD36B;
+  --wm-ring-fair: #6CC3F0;
+  --wm-ring-warn: #F2B84B;
+  --wm-ring-poor: #F47468;
+
+  /* GitHub PR State Icon Colors — Dark */
+  --wm-pr-open: #3FB950;
+  --wm-pr-merged: #A371F7;
+  --wm-pr-closed: #F85149;
+
+  --wm-code-bg: #111010;
+  --wm-code-text: #ECEAE6;
+}
+
+/* High Contrast Accessibility Mode */
+.high-contrast {
+  --wm-border-subtle: #9E9B95;
+  --wm-border-strong: #575550;
+  --wm-text-primary: #141312;
+  --wm-text-secondary: #33322F;
+  --wm-text-tertiary: #474542;
+  --wm-hazard: #8F0055;
+}
+
+.dark.high-contrast {
+  --wm-surface-base: #0E0D0C;
+  --wm-surface-card: #171615;
+  --wm-border-subtle: #5C5954;
+  --wm-border-strong: #85827C;
+  --wm-text-primary: #FFFFFF;
+  --wm-text-secondary: #DCD9D2;
+  --wm-text-tertiary: #C2BFB8;
+  --wm-hazard: #FF8CC8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --wm-dur-exit: 0ms;
+    --wm-dur-state: 0ms;
+    --wm-dur-enter: 0ms;
+  }
+}

@@ -8,32 +8,23 @@ on:
 
 jobs:
   verify-windows:
-    name: Build & Test (Windows x64)
+    name: Pure Rust Build & Test (Windows x64)
     runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
 
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
 
-      - name: Install frontend dependencies
-        run: npm ci
+      - name: Check binary and workspace targets
+        run: cargo check --bins
 
-      - name: Type-check and build frontend
-        run: npm run build
-
-      - name: Run Rust unit and acceptance tests
-        working-directory: src-tauri
+      - name: Run all Rust unit, safety, SSR & design-token lint tests
         run: cargo test -- --nocapture
+
+      - name: Verify headless Pure-Rust CLI
+        run: cargo run --quiet -- --check-space --threshold-gb 15 --json

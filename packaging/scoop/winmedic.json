@@ -1,0 +1,27 @@
+{
+  "version": "2.0.0",
+  "description": "WinMedic v2 — Pure-Rust Windows storage analyzer, RAM & services optimizer, File Locksmith, Windows 11 debloat toolkit & diagnostics",
+  "homepage": "https://github.com/WinMedic/WinMedic",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/WinMedic/WinMedic/releases/download/v2.0.0/WinMedic-2.0.0-x64-portable.zip",
+      "hash": "REPLACE_WITH_PORTABLE_ZIP_SHA256"
+    }
+  },
+  "bin": "winmedic.exe",
+  "shortcuts": [
+    [
+      "winmedic.exe",
+      "WinMedic"
+    ]
+  ],
+  "checkver": "github",
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/WinMedic/WinMedic/releases/download/v$version/WinMedic-$version-x64-portable.zip"
+      }
+    }
+  }
+}
