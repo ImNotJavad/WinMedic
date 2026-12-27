@@ -20,6 +20,7 @@ Unified Pure-Rust Dioxus 0.7 workspace release targeting `ImNotJavad/WinMedic`.
   - Updated `scripts/build-release.ps1` with automatic `ISCC.exe` and `wix.exe` discovery, `AppVersion` propagation, and `SHA256SUMS.txt` generation.
 
 ### Fixed
+- **Windows Native TLS Startup Stability (`ureq 3.x`):** Explicitly configured `TlsProvider::NativeTls` + `RootCerts::PlatformVerifier` (Windows SChannel) via a shared `build_https_agent` helper for both GitHub Release update checks and opt-in OSV.dev queries, preventing startup panics when `rustls` is disabled, backed by an offline loopback TLS regression test.
 - **Windows WebView2 Isolation:** Configured per-elevation `UserDataFolder` (`WebView2` vs `WebView2-admin` under `%LOCALAPPDATA%\WinMedic`) to prevent `E_ACCESSDENIED` or profile collisions under `Program Files` and elevated sessions.
 - **Tray Exit Handling:** Marked clean shutdown before exiting from the system tray menu.
 - **Installer Validation & Scope:**

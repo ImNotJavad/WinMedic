@@ -1,0 +1,5 @@
+# Keep GitHub Linguist language statistics accurate for this 100% Pure-Rust workspace
+docs/** linguist-documentation
+packaging/** linguist-vendored
+assets/styles/** linguist-vendored
+assets/resources/** linguist-vendored
