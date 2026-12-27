@@ -3,6 +3,30 @@
 All notable changes to **WinMedic** are documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.0] - 2026-12-27
+
+Unified Pure-Rust Dioxus 0.7 workspace release targeting `ImNotJavad/WinMedic`.
+
+### Added
+- **In-App GitHub Update Alerts (`ImNotJavad/WinMedic`):**
+  - Startup and manual update checks against `https://api.github.com/repos/ImNotJavad/WinMedic/releases/latest` (configurable via `auto_check_updates` and `WINMEDIC_DISABLE_UPDATE_CHECK=1`).
+  - Shared `AppCtx` update status with toast notifications, a dismissible top update banner with navigation/open-release buttons, and a Sidebar navigation badge on `Settings & History`.
+  - Validated `open_external_url` helper (`https://`-only allowlist).
+- **CLI & Startup Enhancements:**
+  - `--version` / `-V` CLI flag (supports `--json`).
+  - `--minimized` startup flag (used by Inno Setup startup Run registration).
+- **Local CI & Packaging Tooling:**
+  - Added `scripts/test-ci-local.ps1` covering Pure-Rust subprocess compliance, CSS `var(--wm-*)` token audit, repository slug audit, `cargo clippy`, `cargo test --workspace`, headless CLI smoke checks, and EN/FA Dark/Light SSR preview verification.
+  - Updated `scripts/build-release.ps1` with automatic `ISCC.exe` and `wix.exe` discovery, `AppVersion` propagation, and `SHA256SUMS.txt` generation.
+
+### Fixed
+- **Windows WebView2 Isolation:** Configured per-elevation `UserDataFolder` (`WebView2` vs `WebView2-admin` under `%LOCALAPPDATA%\WinMedic`) to prevent `E_ACCESSDENIED` or profile collisions under `Program Files` and elevated sessions.
+- **Tray Exit Handling:** Marked clean shutdown before exiting from the system tray menu.
+- **Installer Validation & Scope:**
+  - Fixed WiX v4 MSI **ICE38** (`KeyPath="yes"` on HKCU `<RegistryValue>`) and **ICE64** (`<RemoveFolder>` for `INSTALLFOLDER` and `ProgramsDir`), plus parameterized `$(var.AppVersion).0`.
+  - Updated Inno Setup 6 script to `{autopf}\WinMedic`, `Root: HKA` registry scope, `--minimized` startup command, and `ImNotJavad/WinMedic` metadata.
+  - Synchronized unified `2.3.0` version and `ImNotJavad/WinMedic` URLs across Cargo workspace, UI, NSIS, Scoop, WinGet, workflows, and documentation.
+
 ## [1.0.0] - 2026-12-20
 
 Initial public open-source release of **WinMedic**.

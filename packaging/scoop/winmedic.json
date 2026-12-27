@@ -1,12 +1,16 @@
 {
-  "version": "2.0.0",
-  "description": "WinMedic v2 — Pure-Rust Windows storage analyzer, RAM & services optimizer, File Locksmith, Windows 11 debloat toolkit & diagnostics",
-  "homepage": "https://github.com/WinMedic/WinMedic",
+  "version": "2.3.0",
+  "description": "WinMedic v2.3 — Pure-Rust Windows 10/11/Server (x64 & ARM64) storage analyzer, RAM & services optimizer, File Locksmith, debloat toolkit & diagnostics",
+  "homepage": "https://github.com/ImNotJavad/WinMedic",
   "license": "MIT",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/WinMedic/WinMedic/releases/download/v2.0.0/WinMedic-2.0.0-x64-portable.zip",
-      "hash": "REPLACE_WITH_PORTABLE_ZIP_SHA256"
+      "url": "https://github.com/ImNotJavad/WinMedic/releases/download/v2.3.0/WinMedic-2.3.0-x64-portable.zip",
+      "hash": "REPLACE_WITH_X64_PORTABLE_ZIP_SHA256"
+    },
+    "arm64": {
+      "url": "https://github.com/ImNotJavad/WinMedic/releases/download/v2.3.0/WinMedic-2.3.0-arm64-portable.zip",
+      "hash": "REPLACE_WITH_ARM64_PORTABLE_ZIP_SHA256"
     }
   },
   "bin": "winmedic.exe",
@@ -20,7 +24,10 @@
   "autoupdate": {
     "architecture": {
       "64bit": {
-        "url": "https://github.com/WinMedic/WinMedic/releases/download/v$version/WinMedic-$version-x64-portable.zip"
+        "url": "https://github.com/ImNotJavad/WinMedic/releases/download/v$version/WinMedic-$version-x64-portable.zip"
+      },
+      "arm64": {
+        "url": "https://github.com/ImNotJavad/WinMedic/releases/download/v$version/WinMedic-$version-arm64-portable.zip"
       }
     }
   }

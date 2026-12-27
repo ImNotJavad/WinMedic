@@ -1,16 +1,22 @@
-<!-- WinMedic v2.0.0 — WiX v4 Per-User MSI Installer Definition -->
+<!-- WinMedic v2.3.0 — WiX v4 Per-User MSI Installer Definition -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <?ifndef AppVersion ?>
+    <?define AppVersion = "2.3.0" ?>
+  <?endif?>
+  <?ifndef AppExeSource ?>
+    <?define AppExeSource = "$(sys.SOURCEFILEDIR)..\..\target\release\winmedic.exe" ?>
+  <?endif?>
   <Package
     Name="WinMedic"
     Manufacturer="WinMedic Contributors"
-    Version="2.0.0.0"
+    Version="$(var.AppVersion).0"
     UpgradeCode="8E7C31F9-4F4B-4F3B-9C4D-9B78E1A2C201"
     Scope="perUser">
     <MajorUpgrade DowngradeErrorMessage="A newer version of WinMedic is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
-    <Icon Id="WinMedicIcon.ico" SourceFile="..\..\assets\icons\icon.ico" />
+    <Icon Id="WinMedicIcon.ico" SourceFile="$(sys.SOURCEFILEDIR)..\..\assets\icons\icon.ico" />
     <Property Id="ARPPRODUCTICON" Value="WinMedicIcon.ico" />
-    <Property Id="ARPURLINFOABOUT" Value="https://github.com/WinMedic/WinMedic" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/ImNotJavad/WinMedic" />
 
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="ProgramsDir" Name="Programs">
@@ -24,22 +30,25 @@
 
     <ComponentGroup Id="ProductComponents" Directory="INSTALLFOLDER">
       <Component Id="MainExecutable" Guid="8E7C31F9-4F4B-4F3B-9C4D-9B78E1A2C202">
-        <File Id="WinMedicExe" Source="..\..\target\release\winmedic.exe" KeyPath="yes" />
+        <File Id="WinMedicExe" Source="$(var.AppExeSource)" />
         <Shortcut
           Id="StartMenuShortcut"
           Directory="ApplicationProgramsFolder"
           Name="WinMedic"
-          Description="WinMedic v2 — Pure-Rust Windows Storage, RAM &amp; Repair Suite"
+          Description="WinMedic v2.3 — Pure-Rust Windows Storage, RAM &amp; Repair Suite"
           Icon="WinMedicIcon.ico"
           WorkingDirectory="INSTALLFOLDER"
           Advertise="no" />
+        <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+        <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
         <RemoveFolder Id="RemoveAppProgramsFolder" Directory="ApplicationProgramsFolder" On="uninstall" />
         <RegistryValue
           Root="HKCU"
           Key="Software\WinMedic"
           Name="Installed"
           Type="integer"
-          Value="1" />
+          Value="1"
+          KeyPath="yes" />
       </Component>
     </ComponentGroup>
 

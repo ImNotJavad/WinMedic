@@ -1,0 +1,25 @@
+# WinMedic Fast-Build Configuration (100% Pure Rust, zero external installs)
+# Uses rustc's bundled `rust-lld` (lld-link flavor) on Windows MSVC (both x64 and ARM64)
+# instead of slow single-threaded MSVC `link.exe`, cutting link times across dev/test/release by 3-5x.
+
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "linker-flavor=lld-link", "-C", "linker=rust-lld"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "linker-flavor=lld-link", "-C", "linker=rust-lld"]
+
+[alias]
+# Fast local optimized build (opt-level=2, no LTO, incremental, stripped)
+b-fast = "build --profile release-fast"
+r-fast = "run --profile release-fast"
+# Standard parallel ThinLTO release build (target/release/winmedic.exe)
+b-rel = "build --release"
+# Maximum-shrink Fat LTO distribution build (target/dist/winmedic.exe)
+b-dist = "build --profile dist"
+# Workspace test & verification shortcuts
+t-all = "test --workspace"
+t-engine = "test -p winmedic-core -p winmedic-platform -p winmedic-engine"
+# Pure-Rust Core + Win32 PAL ARM64 check (works on any x64 PC without MSVC ARM64 C++ tools)
+check-arm64 = "check -p winmedic-core -p winmedic-platform --target aarch64-pc-windows-msvc"
+# Full workspace ARM64 check (requires MSVC ARM64 C++ tools or native Windows ARM64 host)
+check-arm64-all = "check --workspace --target aarch64-pc-windows-msvc"

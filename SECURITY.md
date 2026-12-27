@@ -4,7 +4,7 @@ Because **WinMedic** inspects Windows system files, services, Event Logs, and Re
 
 ## Core Safety Guarantees
 
-1. **100% Offline & Zero Telemetry:** WinMedic makes no outbound analytics, tracking, or telemetry calls. All scans, backups, and logs remain strictly local on your Windows machine (`%LOCALAPPDATA%\WinMedic\`).
+1. **100% Local Operation & Zero Telemetry:** Scanning, disk indexing, backups, and system repair run strictly locally on your Windows machine (`%LOCALAPPDATA%\WinMedic\`) with zero analytics, tracking, or telemetry. Optional GitHub release checks (`https://api.github.com/repos/ImNotJavad/WinMedic/releases/latest`) respect the `auto_check_updates` setting (and `WINMEDIC_DISABLE_UPDATE_CHECK=1`), and OSV.dev checks are strictly opt-in.
 2. **Read-Only by Default:** Running any diagnostic scan never modifies your system, files, services, or Registry.
 3. **Explicit Confirmation & Backup-First Architecture:**
    - Every registry cleanup exports an automatic `.reg` backup before modifying or removing any key/value. If the backup fails, the deletion is aborted.
@@ -25,7 +25,7 @@ Because **WinMedic** inspects Windows system files, services, Event Logs, and Re
 If you discover a security vulnerability or an unsafe cleanup edge case:
 
 - **Do not** disclose exploitable details publicly before a fix is available.
-- Use GitHub's **Private Vulnerability Reporting** (Security Advisories tab on this repository) or contact the maintainer privately via the email listed in Git commits.
+- Use GitHub's **Private Vulnerability Reporting** (Security Advisories tab on `https://github.com/ImNotJavad/WinMedic`) or contact the maintainer privately via the email listed in Git commits.
 - Please include:
   - Windows version & build
   - Exact reproduction steps

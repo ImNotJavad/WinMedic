@@ -5,14 +5,34 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      profile:
+        description: "Cargo build profile (dist = smallest Fat LTO, release = fast ThinLTO, release-fast = fastest)"
+        required: false
+        default: "release"
+        type: choice
+        options:
+          - release
+          - dist
+          - release-fast
 
 permissions:
   contents: write
 
 jobs:
-  release-windows:
-    name: Build & Publish Pure-Rust Windows Release (x64)
-    runs-on: windows-latest
+  build-windows:
+    name: Build Pure-Rust Windows Release (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - arch: arm64
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -22,20 +42,132 @@ jobs:
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.arch }}
 
-      - name: Run clippy, unit tests & design-token lint suite
+      - name: Run workspace clippy & tests
         run: |
-          cargo clippy --all-targets -- -D warnings
-          cargo test -- --nocapture
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace -- --nocapture
 
-      - name: Build single-binary Pure-Rust Release
-        run: cargo build --release
-
-      - name: Build portable EXE, ZIP, optional Inno/NSIS/WiX installers & SHA256SUMS
+      - name: Build single-binary Pure-Rust Release (${{ matrix.arch }})
         shell: pwsh
         run: |
-          $ver = if ($env:GITHUB_REF -match '^refs/tags/v(.+)$') { $Matches[1] } else { "2.0.0" }
-          .\scripts\build-release.ps1 -Version $ver -SkipTests -SkipBuild
+          $profile = if ($env:GITHUB_REF -like 'refs/tags/v*') { "dist" } elseif ("${{ inputs.profile }}") { "${{ inputs.profile }}" } else { "release" }
+          Write-Host "Building ${{ matrix.arch }} with profile: $profile"
+          if ($profile -eq "release") { cargo build -p winmedic --release } else { cargo build -p winmedic --profile $profile }
+
+      - name: Ensure packaging toolchains (Inno Setup 6 & WiX v4)
+        shell: pwsh
+        run: |
+          $isccFound = (Get-Command iscc -ErrorAction SilentlyContinue) -or
+            (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -or
+            (Test-Path "$env:ProgramFiles\Inno Setup 6\ISCC.exe")
+          if (-not $isccFound) {
+            Write-Host "Installing Inno Setup 6..."
+            if (Get-Command choco -ErrorAction SilentlyContinue) {
+              choco install innosetup -y --no-progress
+            } elseif (Get-Command winget -ErrorAction SilentlyContinue) {
+              winget install --id JRSoftware.InnoSetup -e --silent --accept-package-agreements --accept-source-agreements
+            }
+          }
+          if ("${{ matrix.arch }}" -eq "x64") {
+            $wixFound = (Get-Command wix -ErrorAction SilentlyContinue) -or
+              (Test-Path "$env:USERPROFILE\.dotnet\tools\wix.exe")
+            if (-not $wixFound) {
+              Write-Host "Installing WiX v4 global dotnet tool..."
+              dotnet tool install --global wix --version 4.0.6
+              if ($LASTEXITCODE -ne 0) { throw "Failed to install WiX v4 dotnet tool" }
+            }
+          }
+
+      - name: Package portable EXE, ZIP & installers (${{ matrix.arch }})
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = if ($env:GITHUB_REF -match '^refs/tags/v(.+)$') { $Matches[1] } else { "2.3.0" }
+          $msiVer = ($ver -split '[-+]')[0]
+          $profile = if ($env:GITHUB_REF -like 'refs/tags/v*') { "dist" } elseif ("${{ inputs.profile }}") { "${{ inputs.profile }}" } else { "release" }
+          # Native runner builds directly into target\<profile>\winmedic.exe; package cleanly for ${{ matrix.arch }}
+          $exe = Resolve-Path "target\$profile\winmedic.exe"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item $exe "dist\WinMedic-$ver-portable-${{ matrix.arch }}.exe" -Force
+          $stage = "dist\_stage_${{ matrix.arch }}"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item $exe "$stage\winmedic.exe" -Force
+          Copy-Item README.md, README.fa.md, LICENSE $stage -ErrorAction SilentlyContinue
+          Compress-Archive -Path "$stage\*" -DestinationPath "dist\WinMedic-$ver-${{ matrix.arch }}-portable.zip" -CompressionLevel Optimal -Force
+          Remove-Item $stage -Recurse -Force
+
+          $isccPath = $null
+          $isccCmd = Get-Command iscc -ErrorAction SilentlyContinue
+          if ($null -ne $isccCmd) {
+            $isccPath = $isccCmd.Source
+          } else {
+            $isccPath = @(
+              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+              "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+              "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+            ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+          }
+          if ($null -ne $isccPath) {
+            & $isccPath "/DMyAppExeSource=$exe" "/DMyAppVersion=$ver" "/DMyAppArch=${{ matrix.arch }}" "packaging\inno\winmedic.iss"
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup build failed ($LASTEXITCODE)" }
+          } elseif ("${{ matrix.arch }}" -eq "x64") {
+            throw "ISCC.exe (Inno Setup 6) not found on x64 release runner"
+          }
+
+          if ("${{ matrix.arch }}" -eq "x64") {
+            $makensis = Get-Command makensis -ErrorAction SilentlyContinue
+            if ($null -ne $makensis) {
+              & $makensis.Source "/DAPP_EXE_SOURCE=$exe" "/DAPP_VERSION=$ver" "packaging\nsis\winmedic.nsi"
+              if ($LASTEXITCODE -ne 0) { throw "NSIS build failed ($LASTEXITCODE)" }
+            }
+            $wixPath = $null
+            $wixCmd = Get-Command wix -ErrorAction SilentlyContinue
+            if ($null -ne $wixCmd) {
+              $wixPath = $wixCmd.Source
+            } elseif (Test-Path "$env:USERPROFILE\.dotnet\tools\wix.exe") {
+              $wixPath = "$env:USERPROFILE\.dotnet\tools\wix.exe"
+            }
+            if ($null -ne $wixPath) {
+              & $wixPath build -pdbtype none -d "AppVersion=$msiVer" -d "AppExeSource=$exe" "packaging\wix\main.wxs" -o "dist\WinMedic-$ver-x64.msi"
+              if ($LASTEXITCODE -ne 0) { throw "WiX MSI build failed ($LASTEXITCODE)" }
+            } else {
+              throw "wix.exe (WiX v4) not found on x64 release runner"
+            }
+          }
+
+      - name: Upload ${{ matrix.arch }} artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: winmedic-${{ matrix.arch }}
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/*.msi
+
+  publish-release:
+    name: Generate Combined SHA256SUMS & Publish Release
+    needs: build-windows
+    runs-on: windows-latest
+    steps:
+      - name: Download all arch artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist_all
+          merge-multiple: true
+
+      - name: Generate combined SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -Path dist_all -File | Sort-Object Name
+          $lines = foreach ($f in $files) {
+            $h = (Get-FileHash -Path $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($f.Name)"
+          }
+          $lines | Set-Content -Path "dist_all\SHA256SUMS.txt" -Encoding UTF8
+          Get-Content "dist_all\SHA256SUMS.txt"
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -43,7 +175,7 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            dist/*.exe
-            dist/*.zip
-            dist/*.msi
-            dist/SHA256SUMS.txt
+            dist_all/*.exe
+            dist_all/*.zip
+            dist_all/*.msi
+            dist_all/SHA256SUMS.txt

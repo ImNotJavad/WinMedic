@@ -17,7 +17,7 @@ A clear and concise description of what happened.
 What you expected WinMedic to do instead.
 
 ## Environment
-- **WinMedic Version:** v1.0.0
+- **WinMedic Version:** v2.3.0 (Pure-Rust Dioxus 0.7)
 - **Windows Edition & Build:** (e.g., Windows 11 Pro 24H2)
 - **Running as Administrator:** Yes / No
 

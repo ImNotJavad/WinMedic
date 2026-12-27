@@ -1,0 +1,11 @@
+[package]
+name = "winmedic-core"
+description = "WinMedic OS-agnostic core models, safety verdicts, bilingual knowledge base, and platform capabilities"
+version.workspace = true
+license.workspace = true
+authors.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

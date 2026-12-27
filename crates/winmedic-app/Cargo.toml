@@ -1,0 +1,34 @@
+[package]
+name = "winmedic"
+description = "WinMedic v2 — 100% Pure Rust Windows Storage Intelligence, Safety-First Cleanup, Dev/AI Tools & Core Diagnostics"
+version.workspace = true
+license.workspace = true
+authors.workspace = true
+edition.workspace = true
+
+[lib]
+name = "winmedic_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "winmedic"
+path = "src/main.rs"
+
+[build-dependencies]
+winres = { workspace = true }
+
+[dependencies]
+winmedic-core = { workspace = true }
+winmedic-platform = { workspace = true }
+winmedic-engine = { workspace = true }
+dioxus = { workspace = true }
+dioxus-desktop = { workspace = true }
+dioxus-ssr = { workspace = true }
+rfd = { workspace = true }
+tokio = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+walkdir = { workspace = true }

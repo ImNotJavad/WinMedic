@@ -7,24 +7,54 @@ on:
     branches: [main]
 
 jobs:
-  verify-windows:
-    name: Pure Rust Build & Test (Windows x64)
+  verify-windows-x64:
+    name: Pure Rust Workspace Build & Test (Windows x64)
     runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Rust stable
+      - name: Setup Rust stable (x64 + ARM64 std target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-pc-windows-msvc
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: x64
+
+      - name: Lint entire workspace with clippy (-D warnings)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run all Workspace unit, PAL, safety, SSR & design-token lint tests
+        run: cargo test --workspace -- --nocapture
+
+      - name: Verify Core + Win32 PAL ARM64 cross-target compilation
+        run: cargo check -p winmedic-core -p winmedic-platform --target aarch64-pc-windows-msvc
+
+      - name: Verify headless Pure-Rust CLI (space & capabilities)
+        run: |
+          cargo run --quiet -- --check-space --threshold-gb 15 --json
+          cargo run --quiet -- --capabilities --json
+
+  verify-windows-arm64:
+    name: Native Pure Rust Workspace Build & Test (Windows ARM64)
+    runs-on: windows-11-arm
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable (native ARM64)
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
+        with:
+          key: arm64
 
-      - name: Check binary and workspace targets
-        run: cargo check --bins
+      - name: Lint entire workspace on native ARM64
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Run all Rust unit, safety, SSR & design-token lint tests
-        run: cargo test -- --nocapture
-
-      - name: Verify headless Pure-Rust CLI
-        run: cargo run --quiet -- --check-space --threshold-gb 15 --json
+      - name: Run all Workspace tests on native ARM64
+        run: cargo test --workspace -- --nocapture

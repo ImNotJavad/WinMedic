@@ -1,0 +1,27 @@
+[package]
+name = "winmedic-engine"
+description = "WinMedic headless Pure-Rust scanning, SQLite indexing, safety engine, repair & CLI backend (zero UI deps)"
+version.workspace = true
+license.workspace = true
+authors.workspace = true
+edition.workspace = true
+
+[dependencies]
+winmedic-core = { workspace = true }
+winmedic-platform = { workspace = true }
+ureq = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+tokio = { workspace = true }
+walkdir = { workspace = true }
+sysinfo = { workspace = true }
+uuid = { workspace = true }
+rayon = { workspace = true }
+rusqlite = { workspace = true }
+sha2 = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+winreg = { workspace = true }
+wmi = { workspace = true }
+windows = { workspace = true }

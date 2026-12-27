@@ -1,6 +1,6 @@
-# WinMedic v2 — Safety Architecture & Privacy Guarantees
+# WinMedic v2.3 — Safety Architecture & Privacy Guarantees
 
-WinMedic v2 is built around one non-negotiable engineering principle inspired by **Purge** and **Ballast**: **never break a user's system or silently delete irrecoverable data.**
+WinMedic v2.3 is built around one non-negotiable engineering principle inspired by **Purge** and **Ballast**: **never break a user's system or silently delete irrecoverable data.**
 
 ## 1. Recycle Bin by Default + Put Back Ledger
 - All user-initiated cleanups from the **Cleanup Dock** (App Caches, Project Build Artifacts, Large Files, Duplicates, Orphaned Leftovers, Uninstaller AppData leftovers, Disk Explorer, and Auto-Clean rules) move items to the **Windows Recycle Bin** via COM `IFileOperation` with `FOFX_RECYCLEONDELETE`.
@@ -8,7 +8,7 @@ WinMedic v2 is built around one non-negotiable engineering principle inspired by
 - Every Trash batch is persisted in `%LOCALAPPDATA%\WinMedic\cleanup_ledger.json`. Clicking **Put Back** parses native Windows `$Recycle.Bin` `$I`/`$R` records and restores items atomically.
 - **No-Overwrite Invariant:** Before restoring any path via `Put Back`, WinMedic checks whether a new file or folder already exists at the original location. If so, that item is skipped with a clear conflict notice and **never overwritten**.
 
-## 2. Delete-Time TOCTOU Re-Verification Gate (`src-tauri/src/safety/guard.rs`)
+## 2. Delete-Time TOCTOU Re-Verification Gate (`crates/winmedic-engine/src/safety/guard.rs`)
 Between scanning and clicking Clean Up, files can be locked, modified, or replaced by a symlink. Immediately before every deletion or move to Recycle Bin, WinMedic re-verifies:
 1. **Ancestor Reparse-Point Walk:** Walks every parent directory up to the drive root to guarantee zero symlinks or NTFS junctions exist anywhere in the ancestry chain.
 2. **Hard Protected Roots:** Permanently blocks drive roots (`C:\`), `C:\Windows`, `System32`, `SysWOW64`, `WinSxS`, `C:\Windows\Installer`, `Program Files`, `ProgramData`, `System Volume Information`, `$Recycle.Bin`, `hiberfil.sys`, `pagefile.sys`, `%USERPROFILE%`, and top-level personal folder roots (`Documents`, `Desktop`, `Downloads`, `Pictures`, `Videos`, `Music`).
@@ -36,8 +36,9 @@ Between scanning and clicking Clean Up, files can be locked, modified, or replac
 - **Move to External Drive (`large_files.rs`):** Copies file → verifies exact byte count AND full SHA-256 checksum match → moves source to Recycle Bin **only** after a 100% match.
 
 ## 6. Privacy & Network Policy
-- **100% Local & Offline by Default:** Scanning, indexing (`disk_index.sqlite`, `growth.sqlite`), cleaning, security posture checks, and `Year Recap` (aggregate totals only — zero filenames or app names) run entirely on your PC with zero telemetry.
+- **100% Local Processing & Zero Telemetry:** Scanning, indexing (`disk_index.sqlite`, `growth.sqlite`), cleaning, backups, security posture checks, and `Year Recap` (aggregate totals only — zero filenames or app names) run strictly locally on your PC with zero analytics or telemetry.
+- **Configurable GitHub Release Checks (`auto_check_updates`):** WinMedic checks `https://api.github.com/repos/ImNotJavad/WinMedic/releases/latest` (read-only public release metadata) to notify you when a new version is published. You can disable this anytime in **Settings** (`auto_check_updates = false`) or via `WINMEDIC_DISABLE_UPDATE_CHECK=1`.
 - **Opt-In OSV.dev Audit:** Only runs when the user explicitly clicks **Check OSV.dev**, transmitting solely global package names and version numbers (never local paths, usernames, or hostnames).
 
 ## 7. Automated Safety Verification
-Every security invariant above is enforced by isolated Rust unit tests (`cargo test --lib`) running strictly inside ephemeral `std::env::temp_dir()` sandboxes without mutating real user files or registry hives.
+Every security invariant above is enforced by isolated Rust workspace tests (`cargo test --workspace`) running strictly inside ephemeral `std::env::temp_dir()` sandboxes without mutating real user files or registry hives.

@@ -1,32 +1,33 @@
-[package]
-name = "winmedic"
-version = "2.0.0"
+[workspace]
+resolver = "2"
+members = [
+    "crates/winmedic-core",
+    "crates/winmedic-platform",
+    "crates/winmedic-engine",
+    "crates/winmedic-app",
+]
+default-members = ["crates/winmedic-app"]
+
+[workspace.package]
+version = "2.3.0"
 license = "MIT"
-description = "WinMedic v2 — 100% Pure Rust Windows Storage Intelligence, Safety-First Cleanup, Dev/AI Tools & Core Diagnostics"
 authors = ["MoHammad Javad"]
 edition = "2021"
 
-[lib]
-name = "winmedic_lib"
-path = "src/lib.rs"
+[workspace.dependencies]
+winmedic-core = { path = "crates/winmedic-core" }
+winmedic-platform = { path = "crates/winmedic-platform" }
+winmedic-engine = { path = "crates/winmedic-engine" }
 
-[[bin]]
-name = "winmedic"
-path = "src/main.rs"
-
-[build-dependencies]
-winres = "0.1"
-
-[dependencies]
-dioxus = { version = "0.7", features = ["desktop"] }
-dioxus-desktop = "0.7"
+dioxus = { version = "0.7", default-features = false, features = ["macro", "html", "signals", "hooks", "document"] }
+dioxus-desktop = { version = "0.7", default-features = false, features = ["tokio_runtime", "transparent", "devtools"] }
 dioxus-ssr = "0.7"
-rfd = "0.18"
+rfd = "0.17"
 ureq = { version = "3", default-features = false, features = ["native-tls", "json", "gzip"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = { version = "0.4", features = ["serde"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "time", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync"] }
 winreg = "0.55"
 walkdir = "2"
 sysinfo = "0.33"
@@ -34,9 +35,8 @@ uuid = { version = "1", features = ["v4"] }
 rayon = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 sha2 = "0.10"
-
-[target.'cfg(windows)'.dependencies]
 wmi = "0.18"
+winres = "0.1"
 windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_Security",
@@ -73,9 +73,52 @@ windows = { version = "0.58", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+# Fast daily development & test profile:
+# Keeps file:line panic backtraces for WinMedic while eliminating 200+ MB of
+# full debug symbols from external crates, slashing dev compile & link times.
+[profile.dev]
+opt-level = 0
+debug = "line-tables-only"
+incremental = true
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.dev.build-override]
+debug = false
+
+# Keep hot native hashing/SQLite crates snappy even in dev & `cargo test`.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 2
+
+[profile.dev.package.sha2]
+opt-level = 2
+
+# Ultra-fast local optimized build (`cargo build --profile release-fast` / `cargo b-fast`):
+# Near-release runtime speed, stripped binary, parallel codegen, incremental, zero LTO wait.
+[profile.release-fast]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+incremental = true
+strip = true
+panic = "abort"
+
+# Standard Release (`cargo build --release` / `cargo b-rel`):
+# Parallel ThinLTO across all CPU cores — 3-6x faster than Fat LTO with nearly identical size.
 [profile.release]
 panic = "abort"
+opt-level = "s"
+lto = "thin"
+codegen-units = 16
+strip = true
+
+# Maximum-Shrink Distribution Release (`cargo build --profile dist` / `cargo b-dist`):
+# Full single-unit Fat LTO for smallest possible final GitHub Release binary.
+[profile.dist]
+inherits = "release"
+lto = "fat"
 codegen-units = 1
-lto = true
 opt-level = "s"
 strip = true

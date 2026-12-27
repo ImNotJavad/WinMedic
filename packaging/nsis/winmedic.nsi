@@ -1,8 +1,15 @@
-; WinMedic v2.0.0 — Pure-Rust Windows NSIS Installer
+; WinMedic v2.3.0 — Pure-Rust Windows NSIS Installer
 !include "MUI2.nsh"
 
-Name "WinMedic 2.0.0"
-OutFile "..\..\dist\WinMedic-2.0.0-x64-setup.exe"
+!ifndef APP_VERSION
+  !define APP_VERSION "2.3.0"
+!endif
+!ifndef APP_EXE_SOURCE
+  !define APP_EXE_SOURCE "..\..\target\release\winmedic.exe"
+!endif
+
+Name "WinMedic ${APP_VERSION}"
+OutFile "..\..\dist\WinMedic-${APP_VERSION}-x64-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\WinMedic"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -22,7 +29,7 @@ SetCompressor /SOLID lzma
 
 Section "Install"
   SetOutPath "$INSTDIR"
-  File "..\..\target\release\winmedic.exe"
+  File "${APP_EXE_SOURCE}"
   File "..\..\README.md"
   File "..\..\LICENSE"
   CreateDirectory "$SMPROGRAMS\WinMedic"
@@ -30,8 +37,9 @@ Section "Install"
   CreateShortcut "$DESKTOP\WinMedic.lnk" "$INSTDIR\winmedic.exe"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\WinMedic" "DisplayName" "WinMedic"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\WinMedic" "DisplayVersion" "2.0.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\WinMedic" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\WinMedic" "Publisher" "WinMedic Contributors"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\WinMedic" "URLInfoAbout" "https://github.com/ImNotJavad/WinMedic"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\WinMedic" "DisplayIcon" "$INSTDIR\winmedic.exe,0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\WinMedic" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\WinMedic" "UninstallString" '"$INSTDIR\uninstall.exe"'

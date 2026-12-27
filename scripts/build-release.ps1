@@ -1,46 +1,67 @@
 param(
-    [string]$Version = "2.0.0",
+    [string]$Version = "2.3.0",
+    [ValidateSet("release-fast", "release", "dist")]
+    [string]$Profile = "release",
+    [ValidateSet("x64", "arm64")]
+    [string]$Arch = "x64",
     [switch]$SkipTests,
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$PreserveDist
 )
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 Set-Location $RepoRoot
 
-Write-Host "=== WinMedic v$Version Release Packager ===" -ForegroundColor Cyan
+$RustTarget = if ($Arch -eq "arm64") { "aarch64-pc-windows-msvc" } else { "" }
+
+Write-Host "=== WinMedic v$Version Release Packager (profile: $Profile | arch: $Arch) ===" -ForegroundColor Cyan
 
 if (-not $SkipTests) {
-    Write-Host "[1/4] Running cargo clippy & cargo test..."
-    cargo clippy --all-targets -- -D warnings
+    Write-Host "[1/4] Running workspace cargo clippy & cargo test..."
+    cargo clippy --workspace --all-targets -- -D warnings
     if ($LASTEXITCODE -ne 0) { throw "clippy failed" }
-    cargo test
+    cargo test --workspace
     if ($LASTEXITCODE -ne 0) { throw "cargo test failed" }
 }
 
 if (-not $SkipBuild) {
-    Write-Host "[2/4] Building release binary..."
-    cargo build --release
-    if ($LASTEXITCODE -ne 0) { throw "cargo build --release failed" }
+    Write-Host "[2/4] Building '$Profile' binary for $Arch..."
+    $buildArgs = @("build", "-p", "winmedic")
+    if ($Profile -eq "release") {
+        $buildArgs += "--release"
+    } else {
+        $buildArgs += @("--profile", $Profile)
+    }
+    if ($RustTarget -ne "") {
+        $buildArgs += @("--target", $RustTarget)
+    }
+    & cargo @buildArgs
+    if ($LASTEXITCODE -ne 0) { throw "cargo build ($Profile / $Arch) failed" }
 }
 
-$ReleaseExe = Join-Path $RepoRoot "target\release\winmedic.exe"
+$ReleaseExe = if ($RustTarget -ne "") {
+    Join-Path $RepoRoot "target\$RustTarget\$Profile\winmedic.exe"
+} else {
+    Join-Path $RepoRoot "target\$Profile\winmedic.exe"
+}
 if (-not (Test-Path $ReleaseExe)) {
-    throw "Missing release binary: $ReleaseExe"
+    throw "Missing '$Profile' ($Arch) binary: $ReleaseExe"
 }
 
 $DistDir = Join-Path $RepoRoot "dist"
-if (Test-Path $DistDir) {
+if (-not $PreserveDist -and (Test-Path $DistDir)) {
     Remove-Item -Path $DistDir -Recurse -Force
 }
 New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
 
 # 1. Portable single EXE
-$PortableExe = Join-Path $DistDir "WinMedic-$Version-portable-x64.exe"
+$PortableExe = Join-Path $DistDir "WinMedic-$Version-portable-$Arch.exe"
 Copy-Item -Path $ReleaseExe -Destination $PortableExe -Force
 
 # 2. Portable ZIP bundle
-$StageDir = Join-Path $DistDir "_portable_stage"
+$StageDir = Join-Path $DistDir "_portable_stage_$Arch"
+if (Test-Path $StageDir) { Remove-Item -Path $StageDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
 Copy-Item -Path $ReleaseExe -Destination (Join-Path $StageDir "winmedic.exe") -Force
 if (Test-Path (Join-Path $RepoRoot "README.md")) {
@@ -52,37 +73,61 @@ if (Test-Path (Join-Path $RepoRoot "README.fa.md")) {
 if (Test-Path (Join-Path $RepoRoot "LICENSE")) {
     Copy-Item -Path (Join-Path $RepoRoot "LICENSE") -Destination $StageDir -Force
 }
-$PortableZip = Join-Path $DistDir "WinMedic-$Version-x64-portable.zip"
+$PortableZip = Join-Path $DistDir "WinMedic-$Version-$Arch-portable.zip"
 Compress-Archive -Path (Join-Path $StageDir "*") -DestinationPath $PortableZip -CompressionLevel Optimal -Force
 Remove-Item -Path $StageDir -Recurse -Force
 
 # 3. Optional installers if toolchains are installed
-$Iscc = Get-Command iscc -ErrorAction SilentlyContinue
-if ($null -ne $Iscc) {
-    Write-Host "[3/4] Building Inno Setup installer..."
-    & $Iscc.Source (Join-Path $RepoRoot "packaging\inno\winmedic.iss")
+$IsccPath = $null
+$IsccCmd = Get-Command iscc -ErrorAction SilentlyContinue
+if ($null -ne $IsccCmd) {
+    $IsccPath = $IsccCmd.Source
+} else {
+    $IsccCandidates = @(
+        "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+        "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+        "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+    )
+    $IsccPath = $IsccCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+}
+
+if ($null -ne $IsccPath) {
+    Write-Host "[3/4] Building Inno Setup installer ($Arch) via $IsccPath..."
+    & $IsccPath "/DMyAppExeSource=$ReleaseExe" "/DMyAppVersion=$Version" "/DMyAppArch=$Arch" (Join-Path $RepoRoot "packaging\inno\winmedic.iss")
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup build failed" }
 } else {
-    Write-Host "[3/4] Skipping Inno Setup (iscc not installed)." -ForegroundColor Yellow
+    Write-Host "[3/4] Skipping Inno Setup (ISCC.exe not installed)." -ForegroundColor Yellow
 }
 
-$Makensis = Get-Command makensis -ErrorAction SilentlyContinue
-if ($null -ne $Makensis) {
-    Write-Host "[3/4] Building NSIS installer..."
-    & $Makensis.Source (Join-Path $RepoRoot "packaging\nsis\winmedic.nsi")
-    if ($LASTEXITCODE -ne 0) { throw "NSIS build failed" }
-} else {
-    Write-Host "[3/4] Skipping NSIS (makensis not installed)." -ForegroundColor Yellow
-}
+if ($Arch -eq "x64") {
+    $Makensis = Get-Command makensis -ErrorAction SilentlyContinue
+    if ($null -ne $Makensis) {
+        Write-Host "[3/4] Building NSIS installer (x64)..."
+        & $Makensis.Source "/DAPP_EXE_SOURCE=$ReleaseExe" "/DAPP_VERSION=$Version" (Join-Path $RepoRoot "packaging\nsis\winmedic.nsi")
+        if ($LASTEXITCODE -ne 0) { throw "NSIS build failed" }
+    } else {
+        Write-Host "[3/4] Skipping NSIS (makensis not installed)." -ForegroundColor Yellow
+    }
 
-$Wix = Get-Command wix -ErrorAction SilentlyContinue
-if ($null -ne $Wix) {
-    Write-Host "[3/4] Building WiX v4 MSI installer..."
-    $MsiOut = Join-Path $DistDir "WinMedic-$Version-x64.msi"
-    & $Wix.Source build (Join-Path $RepoRoot "packaging\wix\main.wxs") -o $MsiOut
-    if ($LASTEXITCODE -ne 0) { throw "WiX MSI build failed" }
-} else {
-    Write-Host "[3/4] Skipping WiX MSI (wix not installed)." -ForegroundColor Yellow
+    $WixPath = $null
+    $WixCmd = Get-Command wix -ErrorAction SilentlyContinue
+    if ($null -ne $WixCmd) {
+        $WixPath = $WixCmd.Source
+    } else {
+        $DotnetWix = Join-Path $env:USERPROFILE ".dotnet\tools\wix.exe"
+        if (Test-Path $DotnetWix) {
+            $WixPath = $DotnetWix
+        }
+    }
+
+    if ($null -ne $WixPath) {
+        Write-Host "[3/4] Building WiX v4 MSI installer (x64) via $WixPath..."
+        $MsiOut = Join-Path $DistDir "WinMedic-$Version-x64.msi"
+        & $WixPath build -pdbtype none -d "AppVersion=$Version" -d "AppExeSource=$ReleaseExe" (Join-Path $RepoRoot "packaging\wix\main.wxs") -o $MsiOut
+        if ($LASTEXITCODE -ne 0) { throw "WiX MSI build failed" }
+    } else {
+        Write-Host "[3/4] Skipping WiX MSI (wix.exe not installed)." -ForegroundColor Yellow
+    }
 }
 
 # 4. SHA256 Checksums

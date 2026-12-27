@@ -1620,3 +1620,24 @@ code, pre, .wm-mono {
   grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   gap: 8px;
 }
+
+/* --- In-App Update Notification Banner & Sidebar Alert Badge --- */
+.wm-nav-badge-alert {
+  background-color: var(--wm-status-safe-fill);
+  color: var(--wm-status-safe-text);
+  border-color: transparent;
+}
+
+.wm-update-banner {
+  max-width: 1180px;
+  width: 100%;
+  margin-inline: auto;
+  margin-block-start: 0;
+  margin-block-end: 14px;
+  align-items: center;
+}
+
+.wm-update-banner-text {
+  color: inherit;
+  font-weight: 600;
+}
